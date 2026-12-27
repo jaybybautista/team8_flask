@@ -1,0 +1,84 @@
+/* Student Records System - Clean Bootstrap 5 Theme */
+
+:root {
+    --brand-color: #1E3A5F;
+    --brand-dark: #142843;
+    --page-bg: #F5F7FA;
+}
+
+body {
+    background-color: var(--page-bg);
+    color: #1F2937;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+.navbar-brand-custom {
+    background-color: var(--brand-color);
+}
+
+.btn-brand {
+    background-color: var(--brand-color);
+    border-color: var(--brand-color);
+    color: #FFFFFF;
+}
+
+.btn-brand:hover,
+.btn-brand:focus {
+    background-color: var(--brand-dark);
+    border-color: var(--brand-dark);
+    color: #FFFFFF;
+}
+
+.card {
+    border: 1px solid #E5E7EB;
+    border-radius: 10px;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+}
+
+.card-header {
+    background-color: #FFFFFF;
+    border-bottom: 1px solid #E5E7EB;
+    font-weight: 600;
+}
+
+.stat-card {
+    border-left: 4px solid var(--brand-color);
+}
+
+.id-badge {
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--brand-color);
+    background-color: #EFF6FF;
+    padding: 0.2rem 0.5rem;
+    border-radius: 6px;
+}
+
+.table th {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #6B7280;
+    background-color: #F9FAFB;
+    white-space: nowrap;
+}
+
+.table td {
+    vertical-align: middle;
+}
+
+main {
+    flex: 1;
+}
+
+.login-wrapper {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, var(--brand-dark) 0%, var(--brand-color) 100%);
+    padding: 1.5rem;
+}

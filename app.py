@@ -1,0 +1,810 @@
+"""
+app.py - Main Flask Application & Routes
+Student Records System (Information Management System)
+
+Run locally:
+    1. Start MySQL in XAMPP Control Panel
+    2. python seed.py   (first time only)
+    3. python app.py
+"""
+
+import os
+from datetime import datetime, timedelta
+from flask import (
+    Flask,
+    Response,
+    abort,
+    flash,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+from flask_wtf.csrf import CSRFProtect
+from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import joinedload
+
+from forms import (
+    ActionForm,
+    ChangePasswordForm,
+    LoginForm,
+    ProfileForm,
+    ProgramForm,
+    SectionForm,
+    StudentForm,
+    UserForm,
+    YearLevelForm,
+)
+from helpers import (
+    build_student_query,
+    build_students_csv,
+    clean_text,
+    get_current_user,
+    log_activity,
+    login_required,
+    populate_student_choices,
+    role_required,
+)
+from models import ActivityLog, Program, Section, Student, User, YearLevel, db
+
+# =====================================================================
+# CONFIGURATION (XAMPP MySQL defaults)
+# =====================================================================
+SYSTEM_NAME = "Student Records System"
+ITEMS_PER_PAGE = 5
+DEFAULT_STUDENT_PASSWORD_PREFIX = "Student@"
+
+MYSQL_HOST = os.environ.get("MYSQL_HOST", "localhost")
+MYSQL_PORT = int(os.environ.get("MYSQL_PORT", "3306"))
+MYSQL_USER = os.environ.get("MYSQL_USER", "root")
+MYSQL_PASSWORD = os.environ.get("MYSQL_PASSWORD", "")
+MYSQL_DB = os.environ.get("MYSQL_DB", "student_records")
+
+app = Flask(__name__)
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "student-records-secret-key-2026")
+app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("DATABASE_URL") or (
+    f"mysql+pymysql://{MYSQL_USER}:{MYSQL_PASSWORD}@{MYSQL_HOST}:{MYSQL_PORT}/{MYSQL_DB}?charset=utf8mb4"
+)
+app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(minutes=30)
+
+if app.config["SQLALCHEMY_DATABASE_URI"].startswith("mysql"):
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True, "pool_recycle": 280}
+
+db.init_app(app)
+csrf = CSRFProtect(app)
+
+
+# =====================================================================
+# GLOBAL TEMPLATE VARIABLES, SECURITY HEADERS & ERROR HANDLERS
+# =====================================================================
+@app.context_processor
+def inject_globals():
+    return {
+        "current_user": get_current_user(),
+        "action_form": ActionForm(),
+        "system_name": SYSTEM_NAME,
+        "current_year": datetime.now().year,
+    }
+
+
+@app.after_request
+def add_security_headers(response):
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
+
+
+def render_error(code, title, message):
+    return render_template("error.html", code=code, title=title, message=message), code
+
+
+@app.errorhandler(400)
+def bad_request(e):
+    return render_error(400, "Bad Request", "Your request or CSRF token is invalid or expired.")
+
+
+@app.errorhandler(403)
+def forbidden(e):
+    return render_error(403, "Access Denied", "You do not have permission to view this page.")
+
+
+@app.errorhandler(404)
+def not_found(e):
+    return render_error(404, "Page Not Found", "The page or record you requested does not exist.")
+
+
+@app.errorhandler(500)
+def server_error(e):
+    db.session.rollback()
+    return render_error(500, "Server Error", "Something went wrong. No incomplete changes were saved.")
+
+
+# =====================================================================
+# 1. AUTHENTICATION & PROFILE
+# =====================================================================
+@app.route("/")
+def home():
+    return redirect(url_for("dashboard") if get_current_user() else url_for("login"))
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if get_current_user():
+        return redirect(url_for("dashboard"))
+
+    form = LoginForm()
+    if form.validate_on_submit():
+        identifier = clean_text(form.username.data)
+        user = User.query.filter(
+            or_(User.username == identifier, User.email == identifier.lower())
+        ).first()
+
+        if not user or not user.check_password(form.password.data):
+            flash("Invalid username/email or password.", "danger")
+            return render_template("login.html", form=form)
+
+        if not user.is_active:
+            flash("This account is deactivated. Contact the administrator.", "warning")
+            return render_template("login.html", form=form)
+
+        session.clear()
+        session["user_id"] = user.id
+        session["role"] = user.role
+        session.permanent = True
+
+        log_activity(user.id, "LOGIN", f"'{user.username}' ({user.role}) signed in.")
+        db.session.commit()
+        flash(f"Welcome back, {user.full_name}!", "success")
+        return redirect(url_for("dashboard"))
+
+    return render_template("login.html", form=form)
+
+
+@app.route("/logout", methods=["POST"])
+@login_required
+def logout():
+    user = get_current_user()
+    if user:
+        log_activity(user.id, "LOGOUT", f"'{user.username}' signed out.")
+        db.session.commit()
+    session.clear()
+    flash("You have been signed out.", "info")
+    return redirect(url_for("login"))
+
+
+@app.route("/profile", methods=["GET", "POST"])
+@login_required
+def profile():
+    user = get_current_user()
+    profile_form = ProfileForm(prefix="profile")
+    password_form = ChangePasswordForm(prefix="pw")
+
+    # Handle profile update (Admin & Staff only)
+    if profile_form.submit.data and user.role in ("Admin", "Staff"):
+        if profile_form.validate_on_submit():
+            new_email = clean_text(profile_form.email.data).lower()
+            if User.query.filter(User.email == new_email, User.id != user.id).first():
+                profile_form.email.errors.append("Email is already in use.")
+            else:
+                user.full_name = clean_text(profile_form.full_name.data)
+                user.email = new_email
+                log_activity(user.id, "UPDATE_PROFILE", f"Updated profile for '{user.username}'.")
+                db.session.commit()
+                flash("Profile updated.", "success")
+                return redirect(url_for("profile"))
+
+    # Handle password change (all roles)
+    if password_form.submit.data and password_form.validate_on_submit():
+        if not user.check_password(password_form.current_password.data):
+            password_form.current_password.errors.append("Current password is incorrect.")
+        else:
+            user.set_password(password_form.new_password.data)
+            log_activity(user.id, "CHANGE_PASSWORD", f"'{user.username}' changed their password.")
+            db.session.commit()
+            flash("Password updated successfully.", "success")
+            return redirect(url_for("profile"))
+
+    if request.method == "GET":
+        profile_form.full_name.data = user.full_name
+        profile_form.email.data = user.email
+
+    return render_template("profile.html", user=user, profile_form=profile_form, password_form=password_form)
+
+
+# =====================================================================
+# 2. DASHBOARD
+# =====================================================================
+@app.route("/dashboard")
+@login_required
+def dashboard():
+    user = get_current_user()
+
+    if user.role == "Student":
+        student = Student.query.options(
+            joinedload(Student.program),
+            joinedload(Student.year_level),
+            joinedload(Student.section),
+        ).filter_by(user_id=user.id).first()
+        return render_template("dashboard.html", student=student)
+
+    total_enrolled = Student.query.filter(Student.is_archived.is_(False), Student.status.in_(["Enrolled", "Irregular"])).count()
+    total_programs = Program.query.filter_by(is_active=True).count()
+    total_archived = Student.query.filter(or_(Student.is_archived.is_(True), Student.status == "Graduated")).count()
+    total_users = User.query.count()
+
+    program_stats = (
+        db.session.query(Program.code, Program.name, func.count(Student.id).label("count"))
+        .outerjoin(Student, (Student.program_id == Program.id) & (Student.is_archived.is_(False)))
+        .filter(Program.is_active.is_(True))
+        .group_by(Program.id, Program.code, Program.name)
+        .order_by(Program.code.asc())
+        .all()
+    )
+
+    recent_added = (
+        Student.query.options(joinedload(Student.program))
+        .filter_by(is_archived=False)
+        .order_by(Student.created_at.desc(), Student.id.desc())
+        .limit(5)
+        .all()
+    )
+    recent_updated = (
+        Student.query.options(joinedload(Student.program))
+        .filter_by(is_archived=False)
+        .order_by(Student.updated_at.desc(), Student.id.desc())
+        .limit(5)
+        .all()
+    )
+    recent_logs = (
+        ActivityLog.query.options(joinedload(ActivityLog.user))
+        .order_by(ActivityLog.created_at.desc(), ActivityLog.id.desc())
+        .limit(5)
+        .all()
+    )
+
+    return render_template(
+        "dashboard.html",
+        total_enrolled=total_enrolled,
+        total_programs=total_programs,
+        total_archived=total_archived,
+        total_users=total_users,
+        program_stats=program_stats,
+        recent_added=recent_added,
+        recent_updated=recent_updated,
+        recent_logs=recent_logs,
+    )
+
+
+# =====================================================================
+# 3. STUDENT RECORDS MANAGEMENT
+# =====================================================================
+@app.route("/my-record")
+@role_required("Student")
+def my_record():
+    user = get_current_user()
+    student = Student.query.options(
+        joinedload(Student.program),
+        joinedload(Student.year_level),
+        joinedload(Student.section),
+    ).filter_by(user_id=user.id).first()
+    return render_template("student_detail.html", student=student, is_student_view=True)
+
+
+@app.route("/students")
+@role_required("Admin", "Staff")
+def list_students():
+    page = request.args.get("page", 1, type=int)
+    pagination = build_student_query(request.args, archived=False).paginate(
+        page=page, per_page=ITEMS_PER_PAGE, error_out=False
+    )
+    filters = {
+        "q": clean_text(request.args.get("q", "")),
+        "program_id": request.args.get("program_id", type=int),
+        "year_level_id": request.args.get("year_level_id", type=int),
+        "status": request.args.get("status", ""),
+        "sort": request.args.get("sort", "date_desc"),
+    }
+    return render_template(
+        "students.html",
+        students=pagination.items,
+        pagination=pagination,
+        programs=Program.query.order_by(Program.code.asc()).all(),
+        years=YearLevel.query.order_by(YearLevel.level_number.asc()).all(),
+        filters=filters,
+    )
+
+
+@app.route("/students/export")
+@role_required("Admin", "Staff")
+def export_students():
+    user = get_current_user()
+    students = build_student_query(request.args, archived=False).all()
+    log_activity(user.id, "EXPORT_CSV", f"Exported {len(students)} student record(s) to CSV.")
+    db.session.commit()
+    return Response(
+        build_students_csv(students),
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=student_records.csv"},
+    )
+
+
+@app.route("/students/add", methods=["GET", "POST"])
+@role_required("Admin", "Staff")
+def add_student():
+    user = get_current_user()
+    form = StudentForm()
+    populate_student_choices(form)
+
+    if form.validate_on_submit():
+        student_no = clean_text(form.student_no.data).upper()
+        first_name = clean_text(form.first_name.data)
+        last_name = clean_text(form.last_name.data)
+        email = clean_text(form.email.data).lower()
+
+        has_error = False
+        if Student.query.filter_by(student_no=student_no).first() or User.query.filter_by(username=student_no).first():
+            form.student_no.errors.append("Student ID is already in use.")
+            has_error = True
+        if Student.query.filter_by(email=email).first() or User.query.filter_by(email=email).first():
+            form.email.errors.append("Email address is already registered.")
+            has_error = True
+
+        if not has_error:
+            temp_password = f"{DEFAULT_STUDENT_PASSWORD_PREFIX}{student_no}"
+            try:
+                # Auto-create linked Student login account
+                student_user = User(username=student_no, email=email, full_name=f"{first_name} {last_name}", role="Student", is_active=True)
+                student_user.set_password(temp_password)
+                db.session.add(student_user)
+                db.session.flush()
+
+                student = Student(
+                    student_no=student_no,
+                    user_id=student_user.id,
+                    first_name=first_name,
+                    last_name=last_name,
+                    email=email,
+                    contact_number=clean_text(form.contact_number.data),
+                    address=clean_text(form.address.data),
+                    program_id=form.program_id.data,
+                    year_level_id=form.year_level_id.data,
+                    section_id=form.section_id.data,
+                    status=form.status.data,
+                    created_by=user.id,
+                    updated_by=user.id,
+                )
+                db.session.add(student)
+                db.session.flush()
+
+                log_activity(user.id, "CREATE_STUDENT", f"Added student {student_no} ({student.full_name}) and created login account.")
+                db.session.commit()
+                flash(f"Student added! Login — Username: {student_no} | Temp Password: {temp_password}", "success")
+                return redirect(url_for("view_student", student_id=student.id))
+            except IntegrityError:
+                db.session.rollback()
+                flash("Duplicate Student ID or email detected.", "danger")
+
+    return render_template("student_form.html", form=form, title="Add Student", is_edit=False)
+
+
+@app.route("/students/<int:student_id>")
+@role_required("Admin", "Staff")
+def view_student(student_id):
+    student = Student.query.options(
+        joinedload(Student.program),
+        joinedload(Student.year_level),
+        joinedload(Student.section),
+        joinedload(Student.user_account),
+        joinedload(Student.creator),
+        joinedload(Student.updater),
+        joinedload(Student.archiver),
+    ).filter_by(id=student_id).first_or_404()
+    return render_template("student_detail.html", student=student, is_student_view=False)
+
+
+@app.route("/students/<int:student_id>/edit", methods=["GET", "POST"])
+@role_required("Admin", "Staff")
+def edit_student(student_id):
+    user = get_current_user()
+    student = db.session.get(Student, student_id)
+    if not student:
+        abort(404)
+    if student.is_archived:
+        flash("Restore this archived record before editing.", "warning")
+        return redirect(url_for("view_student", student_id=student.id))
+
+    form = StudentForm()
+    populate_student_choices(form, student=student)
+
+    if form.validate_on_submit():
+        student_no = clean_text(form.student_no.data).upper()
+        first_name = clean_text(form.first_name.data)
+        last_name = clean_text(form.last_name.data)
+        email = clean_text(form.email.data).lower()
+
+        has_error = False
+        if (
+            Student.query.filter(Student.student_no == student_no, Student.id != student.id).first()
+            or User.query.filter(User.username == student_no, User.id != (student.user_id or -1)).first()
+        ):
+            form.student_no.errors.append("Student ID is already in use.")
+            has_error = True
+        if (
+            Student.query.filter(Student.email == email, Student.id != student.id).first()
+            or User.query.filter(User.email == email, User.id != (student.user_id or -1)).first()
+        ):
+            form.email.errors.append("Email address is already registered.")
+            has_error = True
+
+        if not has_error:
+            student.student_no = student_no
+            student.first_name = first_name
+            student.last_name = last_name
+            student.email = email
+            student.contact_number = clean_text(form.contact_number.data)
+            student.address = clean_text(form.address.data)
+            student.program_id = form.program_id.data
+            student.year_level_id = form.year_level_id.data
+            student.section_id = form.section_id.data
+            student.status = form.status.data
+            student.updated_by = user.id
+
+            if student.user_account:
+                student.user_account.username = student_no
+                student.user_account.email = email
+                student.user_account.full_name = student.full_name
+
+            log_activity(user.id, "UPDATE_STUDENT", f"Updated student {student_no} ({student.full_name}).")
+            try:
+                db.session.commit()
+                flash("Student record updated.", "success")
+                return redirect(url_for("view_student", student_id=student.id))
+            except IntegrityError:
+                db.session.rollback()
+                flash("Duplicate Student ID or email detected.", "danger")
+    elif request.method == "GET":
+        form.student_no.data = student.student_no
+        form.first_name.data = student.first_name
+        form.last_name.data = student.last_name
+        form.email.data = student.email
+        form.contact_number.data = student.contact_number
+        form.address.data = student.address
+        form.program_id.data = student.program_id
+        form.year_level_id.data = student.year_level_id
+        form.section_id.data = student.section_id
+        form.status.data = student.status
+
+    return render_template("student_form.html", form=form, title="Edit Student", is_edit=True, student=student)
+
+
+@app.route("/students/<int:student_id>/archive", methods=["POST"])
+@role_required("Admin", "Staff")
+def archive_student(student_id):
+    user = get_current_user()
+    student = db.session.get(Student, student_id)
+    if not student:
+        abort(404)
+    if not student.is_archived:
+        student.previous_status = student.status
+        student.status = "Archived"
+        student.is_archived = True
+        student.archived_at = datetime.now()
+        student.archived_by = user.id
+        student.updated_by = user.id
+        log_activity(user.id, "ARCHIVE_STUDENT", f"Archived student {student.student_no} ({student.full_name}).")
+        db.session.commit()
+        flash(f"Student {student.student_no} archived.", "success")
+    return redirect(url_for("list_students"))
+
+
+@app.route("/students/archived")
+@role_required("Admin", "Staff")
+def archived_students():
+    page = request.args.get("page", 1, type=int)
+    pagination = build_student_query(request.args, archived=True).paginate(
+        page=page, per_page=ITEMS_PER_PAGE, error_out=False
+    )
+    filters = {"q": clean_text(request.args.get("q", ""))}
+    return render_template("archived.html", students=pagination.items, pagination=pagination, filters=filters)
+
+
+@app.route("/students/<int:student_id>/restore", methods=["POST"])
+@role_required("Admin")
+def restore_student(student_id):
+    user = get_current_user()
+    student = db.session.get(Student, student_id)
+    if not student:
+        abort(404)
+    if student.is_archived:
+        restored = student.previous_status or "Enrolled"
+        student.status = restored
+        student.previous_status = None
+        student.is_archived = False
+        student.archived_at = None
+        student.archived_by = None
+        student.updated_by = user.id
+        log_activity(user.id, "RESTORE_STUDENT", f"Restored student {student.student_no} as {restored}.")
+        db.session.commit()
+        flash(f"Student {student.student_no} restored as {restored}.", "success")
+    return redirect(url_for("archived_students"))
+
+
+# =====================================================================
+# 4. USER MANAGEMENT (ADMIN ONLY)
+# =====================================================================
+@app.route("/users")
+@role_required("Admin")
+def list_users():
+    page = request.args.get("page", 1, type=int)
+    q = clean_text(request.args.get("q", ""))
+    role = request.args.get("role", "").strip()
+
+    query = User.query
+    if q:
+        term = f"%{q}%"
+        query = query.filter(or_(User.username.ilike(term), User.full_name.ilike(term), User.email.ilike(term)))
+    if role in ("Admin", "Staff", "Student"):
+        query = query.filter(User.role == role)
+
+    pagination = query.order_by(User.role.asc(), User.full_name.asc()).paginate(
+        page=page, per_page=ITEMS_PER_PAGE, error_out=False
+    )
+    return render_template("users.html", users=pagination.items, pagination=pagination, filters={"q": q, "role": role})
+
+
+@app.route("/users/add", methods=["GET", "POST"])
+@role_required("Admin")
+def add_user():
+    admin = get_current_user()
+    form = UserForm()
+    if form.validate_on_submit():
+        username = clean_text(form.username.data)
+        email = clean_text(form.email.data).lower()
+
+        if not form.password.data:
+            form.password.errors.append("Password is required for new accounts.")
+        if User.query.filter_by(username=username).first():
+            form.username.errors.append("Username is already taken.")
+        if User.query.filter_by(email=email).first():
+            form.email.errors.append("Email address is already registered.")
+
+        if not form.errors:
+            new_user = User(username=username, email=email, full_name=clean_text(form.full_name.data), role=form.role.data, is_active=True)
+            new_user.set_password(form.password.data)
+            db.session.add(new_user)
+            log_activity(admin.id, "CREATE_USER", f"Created {new_user.role} account '{username}'.")
+            db.session.commit()
+            flash(f"User '{username}' created.", "success")
+            return redirect(url_for("list_users"))
+
+    return render_template("user_form.html", form=form, title="Add User Account", is_edit=False)
+
+
+@app.route("/users/<int:user_id>/edit", methods=["GET", "POST"])
+@role_required("Admin")
+def edit_user(user_id):
+    admin = get_current_user()
+    target = db.session.get(User, user_id)
+    if not target:
+        abort(404)
+
+    form = UserForm()
+    if form.validate_on_submit():
+        username = clean_text(form.username.data)
+        email = clean_text(form.email.data).lower()
+
+        if User.query.filter(User.username == username, User.id != target.id).first():
+            form.username.errors.append("Username is already taken.")
+        if User.query.filter(User.email == email, User.id != target.id).first():
+            form.email.errors.append("Email address is already registered.")
+        if target.id == admin.id and form.role.data != "Admin":
+            form.role.errors.append("You cannot remove your own Admin role.")
+
+        if not form.errors:
+            target.username = username
+            target.email = email
+            target.full_name = clean_text(form.full_name.data)
+            target.role = form.role.data
+            if form.password.data:
+                target.set_password(form.password.data)
+            log_activity(admin.id, "UPDATE_USER", f"Updated user '{username}' ({target.role}).")
+            db.session.commit()
+            flash(f"User '{username}' updated.", "success")
+            return redirect(url_for("list_users"))
+    elif request.method == "GET":
+        form.username.data = target.username
+        form.full_name.data = target.full_name
+        form.email.data = target.email
+        form.role.data = target.role
+
+    return render_template("user_form.html", form=form, title=f"Edit User — {target.username}", is_edit=True)
+
+
+@app.route("/users/<int:user_id>/toggle", methods=["POST"])
+@role_required("Admin")
+def toggle_user(user_id):
+    admin = get_current_user()
+    target = db.session.get(User, user_id)
+    if not target:
+        abort(404)
+    if target.id == admin.id:
+        flash("You cannot deactivate your own Admin account.", "warning")
+        return redirect(url_for("list_users"))
+
+    target.is_active = not target.is_active
+    state = "activated" if target.is_active else "deactivated"
+    log_activity(admin.id, "ACTIVATE_USER" if target.is_active else "DEACTIVATE_USER", f"Account '{target.username}' {state}.")
+    db.session.commit()
+    flash(f"Account '{target.username}' {state}.", "success")
+    return redirect(url_for("list_users"))
+
+
+# =====================================================================
+# 5. SYSTEM SETTINGS — PROGRAMS, YEAR LEVELS & SECTIONS (ADMIN ONLY)
+# =====================================================================
+@app.route("/settings", methods=["GET", "POST"])
+@role_required("Admin")
+def settings():
+    admin = get_current_user()
+    program_form = ProgramForm(prefix="prog")
+    year_form = YearLevelForm(prefix="year")
+    section_form = SectionForm(prefix="sec")
+
+    if program_form.submit.data and program_form.validate_on_submit():
+        code = clean_text(program_form.code.data).upper()
+        if Program.query.filter_by(code=code).first():
+            program_form.code.errors.append(f"Program '{code}' already exists.")
+        else:
+            db.session.add(Program(code=code, name=clean_text(program_form.name.data), is_active=True))
+            log_activity(admin.id, "CREATE_PROGRAM", f"Added program '{code}'.")
+            db.session.commit()
+            flash(f"Program '{code}' added.", "success")
+            return redirect(url_for("settings"))
+
+    if year_form.submit.data and year_form.validate_on_submit():
+        label = clean_text(year_form.label.data)
+        if YearLevel.query.filter(or_(YearLevel.level_number == year_form.level_number.data, YearLevel.label == label)).first():
+            year_form.label.errors.append("Year level already exists.")
+        else:
+            db.session.add(YearLevel(level_number=year_form.level_number.data, label=label, is_active=True))
+            log_activity(admin.id, "CREATE_YEAR_LEVEL", f"Added year level '{label}'.")
+            db.session.commit()
+            flash(f"Year Level '{label}' added.", "success")
+            return redirect(url_for("settings"))
+
+    if section_form.submit.data and section_form.validate_on_submit():
+        name = clean_text(section_form.name.data)
+        if Section.query.filter_by(name=name).first():
+            section_form.name.errors.append("Section already exists.")
+        else:
+            db.session.add(Section(name=name, is_active=True))
+            log_activity(admin.id, "CREATE_SECTION", f"Added section '{name}'.")
+            db.session.commit()
+            flash(f"Section '{name}' added.", "success")
+            return redirect(url_for("settings"))
+
+    return render_template(
+        "settings.html",
+        program_form=program_form,
+        year_form=year_form,
+        section_form=section_form,
+        programs=Program.query.order_by(Program.code.asc()).all(),
+        years=YearLevel.query.order_by(YearLevel.level_number.asc()).all(),
+        sections=Section.query.order_by(Section.name.asc()).all(),
+    )
+
+
+@app.route("/settings/programs/<int:program_id>/edit", methods=["GET", "POST"])
+@role_required("Admin")
+def edit_program(program_id):
+    admin = get_current_user()
+    program = db.session.get(Program, program_id)
+    if not program:
+        abort(404)
+
+    form = ProgramForm()
+    if form.validate_on_submit():
+        code = clean_text(form.code.data).upper()
+        if Program.query.filter(Program.code == code, Program.id != program.id).first():
+            form.code.errors.append(f"Program '{code}' already exists.")
+        else:
+            program.code = code
+            program.name = clean_text(form.name.data)
+            log_activity(admin.id, "UPDATE_PROGRAM", f"Updated program '{code}'.")
+            db.session.commit()
+            flash(f"Program '{code}' updated.", "success")
+            return redirect(url_for("settings"))
+    elif request.method == "GET":
+        form.code.data = program.code
+        form.name.data = program.name
+
+    return render_template("program_edit.html", form=form, program=program)
+
+
+@app.route("/settings/programs/<int:program_id>/toggle", methods=["POST"])
+@role_required("Admin")
+def toggle_program(program_id):
+    admin = get_current_user()
+    program = db.session.get(Program, program_id)
+    if not program:
+        abort(404)
+    program.is_active = not program.is_active
+    state = "activated" if program.is_active else "deactivated"
+    log_activity(admin.id, "UPDATE_PROGRAM", f"Program '{program.code}' {state}.")
+    db.session.commit()
+    flash(f"Program '{program.code}' {state}.", "success")
+    return redirect(url_for("settings"))
+
+
+@app.route("/settings/years/<int:year_id>/toggle", methods=["POST"])
+@role_required("Admin")
+def toggle_year(year_id):
+    admin = get_current_user()
+    yl = db.session.get(YearLevel, year_id)
+    if not yl:
+        abort(404)
+    yl.is_active = not yl.is_active
+    state = "activated" if yl.is_active else "deactivated"
+    log_activity(admin.id, "UPDATE_YEAR_LEVEL", f"Year Level '{yl.label}' {state}.")
+    db.session.commit()
+    flash(f"Year Level '{yl.label}' {state}.", "success")
+    return redirect(url_for("settings"))
+
+
+@app.route("/settings/sections/<int:section_id>/toggle", methods=["POST"])
+@role_required("Admin")
+def toggle_section(section_id):
+    admin = get_current_user()
+    sec = db.session.get(Section, section_id)
+    if not sec:
+        abort(404)
+    sec.is_active = not sec.is_active
+    state = "activated" if sec.is_active else "deactivated"
+    log_activity(admin.id, "UPDATE_SECTION", f"Section '{sec.name}' {state}.")
+    db.session.commit()
+    flash(f"Section '{sec.name}' {state}.", "success")
+    return redirect(url_for("settings"))
+
+
+# =====================================================================
+# 6. ACTIVITY LOGS (ADMIN ONLY)
+# =====================================================================
+@app.route("/logs")
+@role_required("Admin")
+def activity_logs():
+    page = request.args.get("page", 1, type=int)
+    q = clean_text(request.args.get("q", ""))
+    action = request.args.get("action", "").strip()
+    user_id = request.args.get("user_id", type=int)
+
+    query = ActivityLog.query.options(joinedload(ActivityLog.user))
+    if q:
+        query = query.filter(ActivityLog.details.ilike(f"%{q}%"))
+    if action:
+        query = query.filter(ActivityLog.action == action)
+    if user_id:
+        query = query.filter(ActivityLog.user_id == user_id)
+
+    pagination = query.order_by(ActivityLog.created_at.desc(), ActivityLog.id.desc()).paginate(
+        page=page, per_page=10, error_out=False
+    )
+    actions = [row[0] for row in db.session.query(ActivityLog.action).distinct().order_by(ActivityLog.action.asc()).all()]
+
+    return render_template(
+        "logs.html",
+        logs=pagination.items,
+        pagination=pagination,
+        actions=actions,
+        users=User.query.order_by(User.full_name.asc()).all(),
+        filters={"q": q, "action": action, "user_id": user_id},
+    )
+
+
+if __name__ == "__main__":
+    app.run(debug=True)

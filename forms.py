@@ -1,0 +1,136 @@
+"""
+forms.py - Flask-WTF Forms & Input Validators
+Every form automatically includes CSRF protection via {{ form.hidden_tag() }}.
+"""
+
+import re
+from flask_wtf import FlaskForm
+from wtforms import (
+    IntegerField,
+    PasswordField,
+    SelectChoice,
+    SelectField,
+    StringField,
+    SubmitField,
+)
+from wtforms.validators import (
+    DataRequired,
+    Email,
+    EqualTo,
+    Length,
+    NumberRange,
+    Optional,
+    Regexp,
+    ValidationError,
+)
+
+
+def strong_password(form, field):
+    """Requires uppercase, lowercase, and at least one digit."""
+    pw = field.data or ""
+    if not pw:
+        return
+    if not re.search(r"[A-Z]", pw) or not re.search(r"[a-z]", pw) or not re.search(r"[0-9]", pw):
+        raise ValidationError("Password must include uppercase, lowercase, and a number.")
+
+
+class ActionForm(FlaskForm):
+    """Empty CSRF-only form for POST buttons (logout, archive, restore, toggle)."""
+    pass
+
+
+class LoginForm(FlaskForm):
+    username = StringField("Username or Email", validators=[DataRequired(), Length(max=120)])
+    password = PasswordField("Password", validators=[DataRequired()])
+    submit = SubmitField("Sign In")
+
+
+class ProfileForm(FlaskForm):
+    full_name = StringField("Full Name", validators=[DataRequired(), Length(min=3, max=120)])
+    email = StringField("Email Address", validators=[DataRequired(), Email(), Length(max=120)])
+    submit = SubmitField("Save Profile")
+
+
+class ChangePasswordForm(FlaskForm):
+    current_password = PasswordField("Current Password", validators=[DataRequired()])
+    new_password = PasswordField("New Password", validators=[DataRequired(), Length(min=8, max=128), strong_password])
+    confirm_password = PasswordField("Confirm New Password", validators=[DataRequired(), EqualTo("new_password", message="Passwords must match.")])
+    submit = SubmitField("Update Password")
+
+
+class UserForm(FlaskForm):
+    """Used for both creating and editing user accounts."""
+    username = StringField(
+        "Username",
+        validators=[
+            DataRequired(),
+            Length(min=3, max=50),
+            Regexp(r"^[A-Za-z0-9._-]+$", message="Letters, numbers, dots, underscores, or hyphens only."),
+        ],
+    )
+    full_name = StringField("Full Name", validators=[DataRequired(), Length(min=3, max=120)])
+    email = StringField("Email Address", validators=[DataRequired(), Email(), Length(max=120)])
+    role = SelectField(
+        "Role",
+        choices=[
+            SelectChoice("Staff", "Staff"),
+            SelectChoice("Admin", "Admin"),
+            SelectChoice("Student", "Student"),
+        ],
+        validators=[DataRequired()],
+    )
+    password = PasswordField("Password", validators=[Optional(), Length(min=8, max=128), strong_password])
+    confirm_password = PasswordField("Confirm Password", validators=[Optional(), EqualTo("password", message="Passwords must match.")])
+    submit = SubmitField("Save Account")
+
+
+class StudentForm(FlaskForm):
+    student_no = StringField(
+        "Student ID Number",
+        validators=[
+            DataRequired(),
+            Length(min=4, max=30),
+            Regexp(r"^[A-Za-z0-9-]+$", message="Use letters, numbers, and hyphens only (e.g., 2026-0009)."),
+        ],
+    )
+    first_name = StringField("First Name", validators=[DataRequired(), Length(min=2, max=60)])
+    last_name = StringField("Last Name", validators=[DataRequired(), Length(min=2, max=60)])
+    email = StringField("Email Address", validators=[DataRequired(), Email(), Length(max=120)])
+    contact_number = StringField(
+        "Contact Number",
+        validators=[DataRequired(), Length(min=7, max=25), Regexp(r"^[0-9+\-\s()]{7,25}$", message="Invalid phone number.")],
+    )
+    address = StringField("Address", validators=[DataRequired(), Length(min=5, max=255)])
+    program_id = SelectField("Program / Course", coerce=int, validators=[DataRequired()])
+    year_level_id = SelectField("Year Level", coerce=int, validators=[DataRequired()])
+    section_id = SelectField("Section", coerce=int, validators=[DataRequired()])
+    status = SelectField(
+        "Status",
+        choices=[
+            SelectChoice("Enrolled", "Enrolled"),
+            SelectChoice("Irregular", "Irregular"),
+            SelectChoice("Graduated", "Graduated"),
+        ],
+        validators=[DataRequired()],
+    )
+    submit = SubmitField("Save Student")
+
+
+class ProgramForm(FlaskForm):
+    code = StringField(
+        "Program Code",
+        validators=[DataRequired(), Length(min=2, max=20), Regexp(r"^[A-Za-z0-9-]+$", message="Letters, numbers, or hyphens only.")],
+    )
+    name = StringField("Program Name", validators=[DataRequired(), Length(min=5, max=150)])
+    submit = SubmitField("Save Program")
+
+
+class YearLevelForm(FlaskForm):
+    level_number = IntegerField("Level #", validators=[DataRequired(), NumberRange(min=1, max=6)])
+    label = StringField("Label", validators=[DataRequired(), Length(min=3, max=30)])
+    submit = SubmitField("Add Year Level")
+
+
+class SectionForm(FlaskForm):
+    name = StringField("Section Name", validators=[DataRequired(), Length(min=1, max=30)])
+    submit = SubmitField("Add Section")

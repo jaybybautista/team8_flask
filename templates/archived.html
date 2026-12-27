@@ -1,0 +1,62 @@
+{% extends 'base.html' %}
+{% block title %}Archived Students | {{ system_name }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h2 class="h4 fw-bold mb-0">Archived Student Records</h2>
+        <small class="text-muted">{{ pagination.total }} archived record(s)</small>
+    </div>
+    <a href="{{ url_for('list_students') }}" class="btn btn-outline-secondary btn-sm">&larr; Active Students</a>
+</div>
+
+<div class="card mb-3">
+    <div class="card-body py-2">
+        <form method="GET" action="{{ url_for('archived_students') }}" class="row g-2">
+            <div class="col-md-10"><input type="text" name="q" value="{{ filters.q }}" class="form-control form-control-sm" placeholder="Search archived students..."></div>
+            <div class="col-md-2"><button type="submit" class="btn btn-brand btn-sm w-100">Search</button></div>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="table-responsive">
+        <table class="table table-hover mb-0">
+            <thead>
+                <tr>
+                    <th>Student ID</th>
+                    <th>Name</th>
+                    <th>Program</th>
+                    <th>Previous Status</th>
+                    <th>Archived By</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for s in students %}
+                <tr>
+                    <td><span class="id-badge">{{ s.student_no }}</span></td>
+                    <td class="fw-semibold">{{ s.formal_name }}</td>
+                    <td>{{ s.program.code }}</td>
+                    <td><span class="badge bg-light text-dark border">{{ s.previous_status or 'Enrolled' }}</span></td>
+                    <td class="small">{{ s.archiver.full_name if s.archiver else 'System' }}</td>
+                    <td class="text-end text-nowrap">
+                        <a href="{{ url_for('view_student', student_id=s.id) }}" class="btn btn-sm btn-outline-primary">View</a>
+                        {% if current_user.role == 'Admin' %}
+                        <form method="POST" action="{{ url_for('restore_student', student_id=s.id) }}" class="d-inline" onsubmit="return confirm('Restore student {{ s.student_no }}?');">
+                            {{ action_form.hidden_tag() }}
+                            <button type="submit" class="btn btn-sm btn-success">Restore</button>
+                        </form>
+                        {% else %}
+                        <span class="badge bg-light text-muted border">Admin only</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6" class="text-center text-muted py-4">No archived records.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

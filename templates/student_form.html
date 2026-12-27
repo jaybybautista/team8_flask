@@ -1,0 +1,79 @@
+{% extends 'base.html' %}
+{% block title %}{{ title }} | {{ system_name }}{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <h2 class="h4 fw-bold mb-3">{{ title }}</h2>
+        {% if not is_edit %}
+        <div class="alert alert-info small">
+            Adding a student automatically creates their Student Portal account:
+            <strong>Username</strong> = Student ID, <strong>Temp Password</strong> = <code>Student@&lt;Student ID&gt;</code>.
+        </div>
+        {% endif %}
+
+        <div class="card">
+            <div class="card-body p-4">
+                <form method="POST" novalidate>
+                    {{ form.hidden_tag() }}
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            {{ form.student_no.label(class="form-label small fw-semibold") }}
+                            {{ form.student_no(class="form-control", placeholder="2026-0009") }}
+                            {% for e in form.student_no.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+                        </div>
+                        <div class="col-md-4">
+                            {{ form.first_name.label(class="form-label small fw-semibold") }}
+                            {{ form.first_name(class="form-control") }}
+                            {% for e in form.first_name.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+                        </div>
+                        <div class="col-md-4">
+                            {{ form.last_name.label(class="form-label small fw-semibold") }}
+                            {{ form.last_name(class="form-control") }}
+                            {% for e in form.last_name.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+                        </div>
+
+                        <div class="col-md-6">
+                            {{ form.email.label(class="form-label small fw-semibold") }}
+                            {{ form.email(class="form-control", placeholder="student@school.edu") }}
+                            {% for e in form.email.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+                        </div>
+                        <div class="col-md-6">
+                            {{ form.contact_number.label(class="form-label small fw-semibold") }}
+                            {{ form.contact_number(class="form-control", placeholder="09171234567") }}
+                            {% for e in form.contact_number.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+                        </div>
+                        <div class="col-12">
+                            {{ form.address.label(class="form-label small fw-semibold") }}
+                            {{ form.address(class="form-control") }}
+                            {% for e in form.address.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+                        </div>
+
+                        <div class="col-md-4">
+                            {{ form.program_id.label(class="form-label small fw-semibold") }}
+                            {{ form.program_id(class="form-select") }}
+                        </div>
+                        <div class="col-md-4">
+                            {{ form.year_level_id.label(class="form-label small fw-semibold") }}
+                            {{ form.year_level_id(class="form-select") }}
+                        </div>
+                        <div class="col-md-4">
+                            {{ form.section_id.label(class="form-label small fw-semibold") }}
+                            {{ form.section_id(class="form-select") }}
+                        </div>
+                        <div class="col-md-4">
+                            {{ form.status.label(class="form-label small fw-semibold") }}
+                            {{ form.status(class="form-select") }}
+                        </div>
+                    </div>
+
+                    <div class="mt-4 d-flex gap-2">
+                        {{ form.submit(class="btn btn-brand") }}
+                        <a href="{{ url_for('view_student', student_id=student.id) if is_edit else url_for('list_students') }}" class="btn btn-outline-secondary">Cancel</a>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

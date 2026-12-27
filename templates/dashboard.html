@@ -1,0 +1,159 @@
+{% extends 'base.html' %}
+{% block title %}Dashboard | {{ system_name }}{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+    <div>
+        <h2 class="h4 fw-bold mb-0">Dashboard</h2>
+        <small class="text-muted">Welcome back, {{ current_user.full_name }}</small>
+    </div>
+    {% if current_user.role in ('Admin', 'Staff') %}
+    <div class="d-flex gap-2">
+        <a href="{{ url_for('add_student') }}" class="btn btn-brand btn-sm">+ Add Student</a>
+        <a href="{{ url_for('export_students') }}" class="btn btn-outline-success btn-sm">Export CSV</a>
+    </div>
+    {% endif %}
+</div>
+
+{% if current_user.role == 'Student' %}
+    {% if student %}
+    <div class="card mb-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span>My Academic Summary</span>
+            <span class="badge {% if student.status == 'Enrolled' %}bg-success{% elif student.status == 'Irregular' %}bg-warning text-dark{% elif student.status == 'Graduated' %}bg-info text-dark{% else %}bg-secondary{% endif %}">
+                {{ student.status }}
+            </span>
+        </div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-3"><small class="text-muted d-block">Student ID</small><span class="id-badge">{{ student.student_no }}</span></div>
+                <div class="col-md-3"><small class="text-muted d-block">Program</small><strong>{{ student.program.code }}</strong></div>
+                <div class="col-md-3"><small class="text-muted d-block">Year Level</small><strong>{{ student.year_level.label }}</strong></div>
+                <div class="col-md-3"><small class="text-muted d-block">Section</small><strong>{{ student.section.name }}</strong></div>
+            </div>
+            <div class="mt-4 d-flex gap-2">
+                <a href="{{ url_for('my_record') }}" class="btn btn-brand btn-sm">View Full Record</a>
+                <a href="{{ url_for('profile') }}" class="btn btn-outline-secondary btn-sm">Change Password</a>
+            </div>
+        </div>
+    </div>
+    {% else %}
+    <div class="alert alert-info">No student record is linked to your account yet.</div>
+    {% endif %}
+{% else %}
+    <!-- Summary KPI Cards -->
+    <div class="row g-3 mb-4">
+        <div class="col-6 col-lg-3">
+            <div class="card stat-card"><div class="card-body">
+                <div class="small text-muted fw-semibold">Enrolled Students</div>
+                <div class="h2 fw-bold mb-0">{{ total_enrolled }}</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card stat-card" style="border-left-color: #0D9488;"><div class="card-body">
+                <div class="small text-muted fw-semibold">Active Programs</div>
+                <div class="h2 fw-bold mb-0">{{ total_programs }}</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card stat-card" style="border-left-color: #6B7280;"><div class="card-body">
+                <div class="small text-muted fw-semibold">Graduated / Archived</div>
+                <div class="h2 fw-bold mb-0">{{ total_archived }}</div>
+            </div></div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card stat-card" style="border-left-color: #16A34A;"><div class="card-body">
+                <div class="small text-muted fw-semibold">Registered Users</div>
+                <div class="h2 fw-bold mb-0">{{ total_users }}</div>
+            </div></div>
+        </div>
+    </div>
+
+    <div class="row g-4 mb-4">
+        <div class="col-lg-5">
+            <div class="card h-100">
+                <div class="card-header">Students per Program</div>
+                <ul class="list-group list-group-flush">
+                    {% for code, name, count in program_stats %}
+                    <li class="list-group-item d-flex justify-content-between align-items-center">
+                        <div><strong>{{ code }}</strong> <span class="text-muted small">&mdash; {{ name }}</span></div>
+                        <span class="badge bg-primary rounded-pill">{{ count }}</span>
+                    </li>
+                    {% else %}
+                    <li class="list-group-item text-muted small">No active programs yet.</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+
+        <div class="col-lg-7">
+            <div class="card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span>Recent Activity</span>
+                    {% if current_user.role == 'Admin' %}
+                    <a href="{{ url_for('activity_logs') }}" class="small text-decoration-none">View All</a>
+                    {% endif %}
+                </div>
+                <ul class="list-group list-group-flush">
+                    {% for log in recent_logs %}
+                    <li class="list-group-item py-2">
+                        <div class="d-flex justify-content-between small">
+                            <span class="badge bg-light text-dark border">{{ log.action }}</span>
+                            <span class="text-muted">{{ log.created_at.strftime('%b %d, %I:%M %p') }}</span>
+                        </div>
+                        <div class="small mt-1">{{ log.details }}</div>
+                    </li>
+                    {% else %}
+                    <li class="list-group-item text-muted small">No activities recorded yet.</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-6">
+            <div class="card">
+                <div class="card-header">Recently Added Students</div>
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead><tr><th>ID</th><th>Name</th><th>Program</th></tr></thead>
+                        <tbody>
+                            {% for s in recent_added %}
+                            <tr>
+                                <td><a href="{{ url_for('view_student', student_id=s.id) }}" class="text-decoration-none"><span class="id-badge">{{ s.student_no }}</span></a></td>
+                                <td>{{ s.full_name }}</td>
+                                <td>{{ s.program.code }}</td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="3" class="text-center text-muted py-3">No students yet.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="card">
+                <div class="card-header">Recently Updated Students</div>
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead><tr><th>ID</th><th>Name</th><th>Updated</th></tr></thead>
+                        <tbody>
+                            {% for s in recent_updated %}
+                            <tr>
+                                <td><a href="{{ url_for('view_student', student_id=s.id) }}" class="text-decoration-none"><span class="id-badge">{{ s.student_no }}</span></a></td>
+                                <td>{{ s.full_name }}</td>
+                                <td class="small text-muted">{{ s.updated_at.strftime('%b %d, %Y') }}</td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="3" class="text-center text-muted py-3">No students yet.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+{% endif %}
+{% endblock %}

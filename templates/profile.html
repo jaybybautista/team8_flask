@@ -1,0 +1,69 @@
+{% extends 'base.html' %}
+{% block title %}My Profile | {{ system_name }}{% endblock %}
+
+{% block content %}
+<h2 class="h4 fw-bold mb-4">My Profile &amp; Security</h2>
+
+<div class="row g-4">
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header">Personal Information</div>
+            <div class="card-body">
+                {% if user.role in ('Admin', 'Staff') %}
+                <form method="POST" novalidate>
+                    {{ profile_form.hidden_tag() }}
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-muted">Username</label>
+                        <input type="text" class="form-control bg-light" value="{{ user.username }}" disabled>
+                    </div>
+                    <div class="mb-3">
+                        {{ profile_form.full_name.label(class="form-label small fw-semibold") }}
+                        {{ profile_form.full_name(class="form-control") }}
+                        {% for e in profile_form.full_name.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+                    </div>
+                    <div class="mb-3">
+                        {{ profile_form.email.label(class="form-label small fw-semibold") }}
+                        {{ profile_form.email(class="form-control") }}
+                        {% for e in profile_form.email.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+                    </div>
+                    {{ profile_form.submit(class="btn btn-brand") }}
+                </form>
+                {% else %}
+                <div class="alert alert-info small">Students have read-only profile access. Contact staff to update your details.</div>
+                <p class="mb-2"><strong>Username:</strong> <code>{{ user.username }}</code></p>
+                <p class="mb-2"><strong>Full Name:</strong> {{ user.full_name }}</p>
+                <p class="mb-0"><strong>Email:</strong> {{ user.email }}</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header">Change Password</div>
+            <div class="card-body">
+                <form method="POST" novalidate>
+                    {{ password_form.hidden_tag() }}
+                    <div class="mb-3">
+                        {{ password_form.current_password.label(class="form-label small fw-semibold") }}
+                        {{ password_form.current_password(class="form-control") }}
+                        {% for e in password_form.current_password.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+                    </div>
+                    <div class="mb-3">
+                        {{ password_form.new_password.label(class="form-label small fw-semibold") }}
+                        {{ password_form.new_password(class="form-control") }}
+                        <div class="form-text">Min 8 characters with uppercase, lowercase, and a number.</div>
+                        {% for e in password_form.new_password.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+                    </div>
+                    <div class="mb-3">
+                        {{ password_form.confirm_password.label(class="form-label small fw-semibold") }}
+                        {{ password_form.confirm_password(class="form-control") }}
+                        {% for e in password_form.confirm_password.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+                    </div>
+                    {{ password_form.submit(class="btn btn-brand") }}
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
