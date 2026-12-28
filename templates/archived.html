@@ -1,20 +1,27 @@
 {% extends 'base.html' %}
+{% import '_macros.html' as ui %}
 {% block title %}Archived Students | {{ system_name }}{% endblock %}
 
 {% block content %}
-<div class="d-flex justify-content-between align-items-center mb-3">
+<div class="page-head">
     <div>
-        <h2 class="h4 fw-bold mb-0">Archived Student Records</h2>
-        <small class="text-muted">{{ pagination.total }} archived record(s)</small>
+        <h1>Archived Student Records</h1>
+        <p>{{ pagination.total }} archived record{{ '' if pagination.total == 1 else 's' }}</p>
     </div>
-    <a href="{{ url_for('list_students') }}" class="btn btn-outline-secondary btn-sm">&larr; Active Students</a>
+    <a href="{{ url_for('list_students') }}" class="btn btn-plain">Active Students</a>
 </div>
 
-<div class="card mb-3">
-    <div class="card-body py-2">
-        <form method="GET" action="{{ url_for('archived_students') }}" class="row g-2">
-            <div class="col-md-10"><input type="text" name="q" value="{{ filters.q }}" class="form-control form-control-sm" placeholder="Search archived students..."></div>
-            <div class="col-md-2"><button type="submit" class="btn btn-brand btn-sm w-100">Search</button></div>
+<div class="card mb-4">
+    <div class="card-body">
+        <form method="GET" action="{{ url_for('archived_students') }}" class="row g-3 align-items-end">
+            <div class="col-md">
+                <label class="form-label" for="q">Search</label>
+                <input type="search" id="q" name="q" value="{{ filters.q }}" class="form-control" placeholder="Name, ID, email, or address">
+            </div>
+            <div class="col-md-auto page-actions">
+                <button type="submit" class="btn btn-brand">Search</button>
+                <a href="{{ url_for('archived_students') }}" class="btn btn-plain">Clear</a>
+            </div>
         </form>
     </div>
 </div>
@@ -36,27 +43,31 @@
                 {% for s in students %}
                 <tr>
                     <td><span class="id-badge">{{ s.student_no }}</span></td>
-                    <td class="fw-semibold">{{ s.formal_name }}</td>
+                    <td class="fw-medium text-nowrap">{{ s.formal_name }}</td>
                     <td>{{ s.program.code }}</td>
-                    <td><span class="badge bg-light text-dark border">{{ s.previous_status or 'Enrolled' }}</span></td>
-                    <td class="small">{{ s.archiver.full_name if s.archiver else 'System' }}</td>
-                    <td class="text-end text-nowrap">
-                        <a href="{{ url_for('view_student', student_id=s.id) }}" class="btn btn-sm btn-outline-primary">View</a>
-                        {% if current_user.role == 'Admin' %}
-                        <form method="POST" action="{{ url_for('restore_student', student_id=s.id) }}" class="d-inline" onsubmit="return confirm('Restore student {{ s.student_no }}?');">
-                            {{ action_form.hidden_tag() }}
-                            <button type="submit" class="btn btn-sm btn-success">Restore</button>
-                        </form>
-                        {% else %}
-                        <span class="badge bg-light text-muted border">Admin only</span>
-                        {% endif %}
+                    <td>{{ ui.status(s.previous_status or 'Enrolled') }}</td>
+                    <td>{{ s.archiver.full_name if s.archiver else 'System' }}</td>
+                    <td>
+                        <div class="row-actions align-items-center">
+                            <a href="{{ url_for('view_student', student_id=s.id) }}" class="btn btn-plain">View</a>
+                            {% if current_user.role == 'Admin' %}
+                            <form method="POST" action="{{ url_for('restore_student', student_id=s.id) }}" onsubmit="return confirm('Restore student {{ s.student_no }}?');">
+                                {{ action_form.hidden_tag() }}
+                                <button type="submit" class="btn btn-brand">Restore</button>
+                            </form>
+                            {% else %}
+                            <span class="small text-muted text-nowrap">Admin can restore</span>
+                            {% endif %}
+                        </div>
                     </td>
                 </tr>
                 {% else %}
-                <tr><td colspan="6" class="text-center text-muted py-4">No archived records.</td></tr>
+                <tr><td colspan="6" class="text-center text-muted py-5">No archived records.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
 </div>
+
+{{ ui.pager(pagination, 'archived_students', filters) }}
 {% endblock %}

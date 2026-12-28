@@ -1,54 +1,58 @@
 {% extends 'base.html' %}
+{% import '_macros.html' as ui %}
 {% block title %}Students | {{ system_name }}{% endblock %}
 
 {% block content %}
-<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+<div class="page-head">
     <div>
-        <h2 class="h4 fw-bold mb-0">Student Records</h2>
-        <small class="text-muted">{{ pagination.total }} active record(s)</small>
+        <h1>Student Records</h1>
+        <p>{{ pagination.total }} active record{{ '' if pagination.total == 1 else 's' }}</p>
     </div>
-    <div class="d-flex gap-2">
-        <a href="{{ url_for('export_students', **filters) }}" class="btn btn-outline-success btn-sm">Export CSV</a>
-        <a href="{{ url_for('add_student') }}" class="btn btn-brand btn-sm">+ Add Student</a>
+    <div class="page-actions">
+        <a href="{{ url_for('export_students', **filters) }}" class="btn btn-plain">Export CSV</a>
+        <a href="{{ url_for('add_student') }}" class="btn btn-brand">Add Student</a>
     </div>
 </div>
 
-<div class="card mb-3">
-    <div class="card-body py-3">
-        <form method="GET" action="{{ url_for('list_students') }}" class="row g-2 align-items-end">
-            <div class="col-md-3">
-                <input type="text" name="q" value="{{ filters.q }}" class="form-control form-control-sm" placeholder="Search name, ID, email, address...">
+<div class="card mb-4">
+    <div class="card-body">
+        <form method="GET" action="{{ url_for('list_students') }}" class="row g-3 align-items-end">
+            <div class="col-12 col-lg-4">
+                <label class="form-label" for="q">Search</label>
+                <input type="search" id="q" name="q" value="{{ filters.q }}" class="form-control" placeholder="Name, ID, email, or address">
             </div>
-            <div class="col-6 col-md-2">
-                <select name="program_id" class="form-select form-select-sm">
-                    <option value="">All Programs</option>
+            <div class="col-6 col-md-3 col-lg-2">
+                <label class="form-label" for="program_id">Program</label>
+                <select id="program_id" name="program_id" class="form-select">
+                    <option value="">All</option>
                     {% for p in programs %}<option value="{{ p.id }}" {% if filters.program_id == p.id %}selected{% endif %}>{{ p.code }}</option>{% endfor %}
                 </select>
             </div>
-            <div class="col-6 col-md-2">
-                <select name="year_level_id" class="form-select form-select-sm">
-                    <option value="">All Years</option>
+            <div class="col-6 col-md-3 col-lg-2">
+                <label class="form-label" for="year_level_id">Year level</label>
+                <select id="year_level_id" name="year_level_id" class="form-select">
+                    <option value="">All</option>
                     {% for y in years %}<option value="{{ y.id }}" {% if filters.year_level_id == y.id %}selected{% endif %}>{{ y.label }}</option>{% endfor %}
                 </select>
             </div>
-            <div class="col-6 col-md-2">
-                <select name="status" class="form-select form-select-sm">
-                    <option value="">All Statuses</option>
+            <div class="col-6 col-md-3 col-lg-2">
+                <label class="form-label" for="status">Status</label>
+                <select id="status" name="status" class="form-select">
+                    <option value="">All</option>
                     {% for st in ['Enrolled', 'Irregular', 'Graduated'] %}<option value="{{ st }}" {% if filters.status == st %}selected{% endif %}>{{ st }}</option>{% endfor %}
                 </select>
             </div>
-            <div class="col-6 col-md-2">
-                <select name="sort" class="form-select form-select-sm">
-                    <option value="date_desc" {% if filters.sort == 'date_desc' %}selected{% endif %}>Newest Added</option>
-                    <option value="date_asc" {% if filters.sort == 'date_asc' %}selected{% endif %}>Oldest Added</option>
-                    <option value="name_asc" {% if filters.sort == 'name_asc' %}selected{% endif %}>Name (A–Z)</option>
-                    <option value="name_desc" {% if filters.sort == 'name_desc' %}selected{% endif %}>Name (Z–A)</option>
-                    <option value="id_asc" {% if filters.sort == 'id_asc' %}selected{% endif %}>ID (Asc)</option>
-                    <option value="id_desc" {% if filters.sort == 'id_desc' %}selected{% endif %}>ID (Desc)</option>
+            <div class="col-6 col-md-3 col-lg-2">
+                <label class="form-label" for="sort">Sort by</label>
+                <select id="sort" name="sort" class="form-select">
+                    {% for value, text in [('date_desc', 'Newest added'), ('date_asc', 'Oldest added'), ('name_asc', 'Name (A–Z)'), ('name_desc', 'Name (Z–A)'), ('id_asc', 'ID (ascending)'), ('id_desc', 'ID (descending)')] %}
+                    <option value="{{ value }}" {% if filters.sort == value %}selected{% endif %}>{{ text }}</option>
+                    {% endfor %}
                 </select>
             </div>
-            <div class="col-12 col-md-1">
-                <button type="submit" class="btn btn-brand btn-sm w-100">Go</button>
+            <div class="col-12 page-actions">
+                <button type="submit" class="btn btn-brand">Apply Filters</button>
+                <a href="{{ url_for('list_students') }}" class="btn btn-plain">Clear</a>
             </div>
         </form>
     </div>
@@ -62,7 +66,7 @@
                     <th>Student ID</th>
                     <th>Name</th>
                     <th>Program</th>
-                    <th>Year &amp; Section</th>
+                    <th>Year and Section</th>
                     <th>Status</th>
                     <th class="text-end">Actions</th>
                 </tr>
@@ -71,49 +75,28 @@
                 {% for s in students %}
                 <tr>
                     <td><span class="id-badge">{{ s.student_no }}</span></td>
-                    <td class="fw-semibold">{{ s.formal_name }}</td>
+                    <td class="fw-medium text-nowrap">{{ s.formal_name }}</td>
                     <td>{{ s.program.code }}</td>
-                    <td>{{ s.year_level.label }} &bull; {{ s.section.name }}</td>
+                    <td class="text-nowrap">{{ s.year_level.label }}, {{ s.section.name }}</td>
+                    <td>{{ ui.status(s.status) }}</td>
                     <td>
-                        <span class="badge {% if s.status == 'Enrolled' %}bg-success{% elif s.status == 'Irregular' %}bg-warning text-dark{% else %}bg-info text-dark{% endif %}">
-                            {{ s.status }}
-                        </span>
-                    </td>
-                    <td class="text-end text-nowrap">
-                        <a href="{{ url_for('view_student', student_id=s.id) }}" class="btn btn-sm btn-outline-primary">View</a>
-                        <a href="{{ url_for('edit_student', student_id=s.id) }}" class="btn btn-sm btn-outline-secondary">Edit</a>
-                        <form method="POST" action="{{ url_for('archive_student', student_id=s.id) }}" class="d-inline" onsubmit="return confirm('Archive student {{ s.student_no }}?');">
-                            {{ action_form.hidden_tag() }}
-                            <button type="submit" class="btn btn-sm btn-outline-danger">Archive</button>
-                        </form>
+                        <div class="row-actions">
+                            <a href="{{ url_for('view_student', student_id=s.id) }}" class="btn btn-plain">View</a>
+                            <a href="{{ url_for('edit_student', student_id=s.id) }}" class="btn btn-plain">Edit</a>
+                            <form method="POST" action="{{ url_for('archive_student', student_id=s.id) }}" onsubmit="return confirm('Archive student {{ s.student_no }}?');">
+                                {{ action_form.hidden_tag() }}
+                                <button type="submit" class="btn btn-plain-danger">Archive</button>
+                            </form>
+                        </div>
                     </td>
                 </tr>
                 {% else %}
-                <tr><td colspan="6" class="text-center text-muted py-4">No student records found.</td></tr>
+                <tr><td colspan="6" class="text-center text-muted py-5">No student records match these filters.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
 </div>
 
-{% if pagination.pages > 1 %}
-<nav class="mt-3 d-flex justify-content-between align-items-center">
-    <small class="text-muted">Page {{ pagination.page }} of {{ pagination.pages }}</small>
-    <ul class="pagination pagination-sm mb-0">
-        <li class="page-item {% if not pagination.has_prev %}disabled{% endif %}">
-            <a class="page-link" href="{{ url_for('list_students', page=pagination.prev_num, **filters) if pagination.has_prev else '#' }}">Prev</a>
-        </li>
-        {% for p in pagination.iter_pages() %}
-            {% if p %}
-            <li class="page-item {% if p == pagination.page %}active{% endif %}">
-                <a class="page-link" href="{{ url_for('list_students', page=p, **filters) }}">{{ p }}</a>
-            </li>
-            {% endif %}
-        {% endfor %}
-        <li class="page-item {% if not pagination.has_next %}disabled{% endif %}">
-            <a class="page-link" href="{{ url_for('list_students', page=pagination.next_num, **filters) if pagination.has_next else '#' }}">Next</a>
-        </li>
-    </ul>
-</nav>
-{% endif %}
+{{ ui.pager(pagination, 'list_students', filters) }}
 {% endblock %}

@@ -29,7 +29,7 @@ A simple, secure, web-based **Student Records System** built with **Python Flask
 
 - **Backend**: Python 3.12+, Flask, Flask-SQLAlchemy, PyMySQL, Flask-WTF, WTForms, email-validator
 - **Database**: MySQL (XAMPP — database name: `student_records`)
-- **Frontend**: Jinja2 Templates, Bootstrap 5.3.2 CDN, single custom stylesheet (`static/style.css`)
+- **Frontend**: Jinja2 Templates, Bootstrap 5.3.2 CDN, Poppins (Google Fonts), single custom stylesheet (`static/style.css`)
 
 ---
 
@@ -46,8 +46,8 @@ Endterm_Project/
 ├── helpers.py          # RBAC decorators, logger, search query, CSV export
 ├── seed.py             # Creates `student_records` DB + small sample dataset
 ├── static/
-│   └── style.css       # Clean Bootstrap 5 theme
-└── templates/          # 14 flat Jinja2 HTML templates
+│   └── style.css       # Formal blue Bootstrap 5 theme
+└── templates/          # Jinja2 HTML templates (`_macros.html` and `_alerts.html` hold shared UI)
 ```
 
 ---
