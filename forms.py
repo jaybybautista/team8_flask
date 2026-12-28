@@ -134,3 +134,30 @@ class YearLevelForm(FlaskForm):
 class SectionForm(FlaskForm):
     name = StringField("Section Name", validators=[DataRequired(), Length(min=1, max=30)])
     submit = SubmitField("Add Section")
+
+
+class SubjectForm(FlaskForm):
+    code = StringField(
+        "Subject Code",
+        validators=[DataRequired(), Length(min=2, max=20), Regexp(r"^[A-Za-z0-9 -]+$", message="Letters, numbers, spaces, or hyphens only.")],
+    )
+    title = StringField("Subject Title", validators=[DataRequired(), Length(min=3, max=150)])
+    units = IntegerField("Units", validators=[DataRequired(), NumberRange(min=1, max=12)])
+    submit = SubmitField("Save Subject")
+
+
+class ClassForm(FlaskForm):
+    subject_id = SelectField("Subject", coerce=int, validators=[DataRequired()])
+    teacher_id = SelectField("Assigned Staff", coerce=int, validators=[DataRequired()])
+    program_id = SelectField("Program / Course", coerce=int, validators=[DataRequired()])
+    year_level_id = SelectField("Year Level", coerce=int, validators=[DataRequired()])
+    section_id = SelectField("Section", coerce=int, validators=[DataRequired()])
+    school_year = StringField("School Year", validators=[DataRequired()])
+    semester = SelectField("Semester", validators=[DataRequired()])
+    submit = SubmitField("Save Class")
+
+    def validate_school_year(self, field):
+        match = re.fullmatch(r"(\d{4})-(\d{4})", (field.data or "").strip())
+        if not match or int(match[2]) != int(match[1]) + 1:
+            raise ValidationError("Use two consecutive years, such as 2026-2027.")
+        field.data = match[0]

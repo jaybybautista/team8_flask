@@ -33,7 +33,7 @@
             </div>
             <div class="col-lg-auto page-actions">
                 <button type="submit" class="btn btn-brand">Apply</button>
-                <a href="{{ url_for('activity_logs') }}" class="btn btn-plain">Clear</a>
+                {% if filters.q or filters.action or filters.user_id %}<a href="{{ url_for('activity_logs') }}" class="btn btn-plain">Clear</a>{% endif %}
             </div>
         </form>
     </div>
@@ -41,7 +41,7 @@
 
 <div class="card">
     <div class="table-responsive">
-        <table class="table table-hover mb-0">
+        <table class="table table-hover table-stack mb-0">
             <thead><tr><th>Date and Time</th><th>User</th><th>Action</th><th>Details</th></tr></thead>
             <tbody>
                 {% for log in logs %}

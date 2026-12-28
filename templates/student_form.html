@@ -5,7 +5,7 @@
 {% block content %}
 <div class="row justify-content-center">
     <div class="col-lg-10 col-xl-9">
-        <div class="page-head"><h1>{{ title }}</h1></div>
+        <div class="page-head"><div><h1>{{ title }}</h1><p>All fields are required.</p></div></div>
         {% if not is_edit %}
         <div class="alert alert-info">
             Saving also creates the student's portal account. The username is the Student ID, and the temporary password is <code>Student@&lt;Student ID&gt;</code>.

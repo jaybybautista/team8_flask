@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% import '_macros.html' as ui %}
+{% block title %}My Grades | {{ system_name }}{% endblock %}
+
+{% block content %}
+<div class="print-only">{{ system_name }}</div>
+<div class="page-head">
+    <div>
+        <h1>My Grades</h1>
+        {% if student %}<p>{{ student.full_name }}, {{ student.student_no }}. {{ student.program.code }} {{ student.year_level.label }}, {{ student.section.name }}.</p>{% endif %}
+    </div>
+    {% if report %}<div class="page-actions"><button type="button" class="btn btn-plain" data-print>Print</button></div>{% endif %}
+</div>
+
+{% if not student %}
+<div class="alert alert-info">No student record is linked to your account yet.</div>
+{% elif not report %}
+<div class="alert alert-info">You are not enrolled in any subjects yet. Your subjects and grades will appear here.</div>
+{% else %}
+{{ ui.grade_report(report) }}
+<p class="small text-muted">1.00 is the highest grade, 3.00 is the lowest passing grade, and 5.00 is failed. Grades appear after your instructor submits them.</p>
+{% endif %}
+{% endblock %}

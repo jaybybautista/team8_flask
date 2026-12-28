@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% import '_macros.html' as ui %}
+{% block title %}Edit Subject | {{ system_name }}{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-8 col-lg-6">
+        <div class="page-head"><h1>Edit Subject: {{ subject.code }}</h1></div>
+        <div class="card">
+            <div class="card-body p-4">
+                <form method="POST" novalidate>
+                    {{ form.hidden_tag() }}
+                    <div class="mb-3">{{ ui.field(form.code) }}</div>
+                    <div class="mb-3">{{ ui.field(form.title) }}</div>
+                    <div class="mb-4">{{ ui.field(form.units) }}</div>
+                    <div class="page-actions">
+                        {{ form.submit(class="btn btn-brand") }}
+                        <a href="{{ url_for('academics.list_subjects') }}" class="btn btn-plain">Cancel</a>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

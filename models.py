@@ -127,6 +127,109 @@ class Student(db.Model):
         return f"{self.last_name}, {self.first_name}".strip()
 
 
+class Subject(db.Model):
+    """Subjects offered by the school (e.g., IT 401)."""
+
+    __tablename__ = "subjects"
+
+    id = db.Column(db.Integer, primary_key=True)
+    code = db.Column(db.String(20), unique=True, nullable=False, index=True)
+    title = db.Column(db.String(150), nullable=False)
+    units = db.Column(db.Integer, nullable=False, default=3)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+
+
+class ClassOffering(db.Model):
+    """A subject taught by one staff member to one section in one term."""
+
+    __tablename__ = "classes"
+    __table_args__ = (
+        db.UniqueConstraint(
+            "subject_id", "program_id", "year_level_id", "section_id", "school_year", "semester", name="uq_class_term"
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    subject_id = db.Column(db.Integer, db.ForeignKey("subjects.id"), nullable=False)
+    program_id = db.Column(db.Integer, db.ForeignKey("programs.id"), nullable=False)
+    year_level_id = db.Column(db.Integer, db.ForeignKey("year_levels.id"), nullable=False)
+    section_id = db.Column(db.Integer, db.ForeignKey("sections.id"), nullable=False)
+    teacher_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
+    school_year = db.Column(db.String(9), nullable=False)  # 2026-2027
+    semester = db.Column(db.String(20), nullable=False)
+    submitted_at = db.Column(db.DateTime, nullable=True)  # set = grades are locked and visible to students
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.now)
+
+    subject = db.relationship("Subject")
+    program = db.relationship("Program")
+    year_level = db.relationship("YearLevel")
+    section = db.relationship("Section")
+    teacher = db.relationship("User")
+    enrollments = db.relationship("Enrollment", back_populates="offering")
+
+    @property
+    def is_submitted(self):
+        return self.submitted_at is not None
+
+    @property
+    def section_label(self):
+        return f"{self.program.code} {self.year_level.label}, {self.section.name}"
+
+    @property
+    def term(self):
+        return f"{self.semester}, {self.school_year}"
+
+    @property
+    def name(self):
+        return f"{self.subject.code} ({self.section_label}, {self.term})"
+
+    @property
+    def graded_count(self):
+        return sum(1 for e in self.enrollments if e.is_graded)
+
+
+# Grades run from 1.00 (highest) to 5.00 (failed). This is the lowest grade that still passes.
+PASSING_GRADE = 3
+
+
+class Enrollment(db.Model):
+    """One student in one class, together with the student's grade."""
+
+    __tablename__ = "enrollments"
+    __table_args__ = (db.UniqueConstraint("class_id", "student_id", name="uq_enrollment"),)
+
+    MARKS = {"INC": "Incomplete", "DRP": "Dropped"}
+
+    id = db.Column(db.Integer, primary_key=True)
+    class_id = db.Column(db.Integer, db.ForeignKey("classes.id"), nullable=False)
+    student_id = db.Column(db.Integer, db.ForeignKey("students.id"), nullable=False, index=True)
+    grade = db.Column(db.Numeric(3, 2), nullable=True)  # typed by staff, 1.00 (highest) to 5.00 (failed)
+    mark = db.Column(db.String(3), nullable=True)  # INC or DRP, used instead of a number
+    graded_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    graded_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.now)
+
+    offering = db.relationship("ClassOffering", back_populates="enrollments")
+    student = db.relationship("Student")
+
+    @property
+    def is_graded(self):
+        return self.mark is not None or self.grade is not None
+
+    @property
+    def grade_text(self):
+        """The grade as staff type it: 1.25, INC, DRP, or blank."""
+        return self.mark or ("" if self.grade is None else f"{self.grade:.2f}")
+
+    @property
+    def remarks(self):
+        if self.mark:
+            return self.MARKS[self.mark]
+        if self.grade is None:
+            return ""
+        return "Passed" if self.grade <= PASSING_GRADE else "Failed"
+
+
 class ActivityLog(db.Model):
     """Audit trail of logins, logouts, and record changes."""
 

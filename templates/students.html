@@ -9,6 +9,7 @@
         <p>{{ pagination.total }} active record{{ '' if pagination.total == 1 else 's' }}</p>
     </div>
     <div class="page-actions">
+        <a href="{{ url_for('archived_students') }}" class="btn btn-plain">Archived</a>
         <a href="{{ url_for('export_students', **filters) }}" class="btn btn-plain">Export CSV</a>
         <a href="{{ url_for('add_student') }}" class="btn btn-brand">Add Student</a>
     </div>
@@ -50,21 +51,52 @@
                     {% endfor %}
                 </select>
             </div>
-            <div class="col-12 page-actions">
+            {% if current_user.role == 'Staff' %}
+            <div class="col-6 col-md-3 col-lg-2">
+                <label class="form-label" for="mine">Show</label>
+                <select id="mine" name="mine" class="form-select">
+                    <option value="">All students</option>
+                    <option value="1" {% if filters.mine %}selected{% endif %}>In my classes</option>
+                </select>
+            </div>
+            {% endif %}
+            <div class="col-6 col-md-3 col-lg-2">
+                <label class="form-label" for="per_page">Rows per page</label>
+                <select id="per_page" name="per_page" class="form-select">
+                    {% for n in page_sizes %}<option value="{{ n }}" {% if filters.per_page == n %}selected{% endif %}>{{ n }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md page-actions">
                 <button type="submit" class="btn btn-brand">Apply Filters</button>
-                <a href="{{ url_for('list_students') }}" class="btn btn-plain">Clear</a>
+                {% if filters.q or filters.program_id or filters.year_level_id or filters.status or filters.mine %}<a href="{{ url_for('list_students') }}" class="btn btn-plain">Clear Filters</a>{% endif %}
             </div>
         </form>
     </div>
 </div>
 
 <div class="card">
+    {% if students %}
+    <form id="bulk-form" method="POST" action="{{ url_for('bulk_update_students') }}" class="bulk-bar" data-confirm="Apply this change to the selected students?" data-confirm-button="Apply">
+        {{ action_form.hidden_tag() }}
+        <label class="form-check mb-0"><input type="checkbox" class="form-check-input" data-select-all> Select all on this page</label>
+        <select name="change" class="form-select" aria-label="Change for selected students" required>
+            <option value="">Choose a change</option>
+            <optgroup label="Set status">{% for st in ['Enrolled', 'Irregular', 'Graduated'] %}<option value="status:{{ st }}">Set to {{ st }}</option>{% endfor %}</optgroup>
+            <optgroup label="Move to year level">{% for y in years if y.is_active %}<option value="year:{{ y.id }}">Move to {{ y.label }}</option>{% endfor %}</optgroup>
+            <optgroup label="Move to section">{% for sec in sections if sec.is_active %}<option value="section:{{ sec.id }}">Move to {{ sec.name }}</option>{% endfor %}</optgroup>
+            <optgroup label="Records"><option value="archive">Archive</option></optgroup>
+        </select>
+        <button type="submit" class="btn btn-plain">Apply to Selected</button>
+        <span class="small text-muted" data-selected-count aria-live="polite"></span>
+    </form>
+    {% endif %}
     <div class="table-responsive">
-        <table class="table table-hover mb-0">
+        <table class="table table-hover table-stack mb-0">
             <thead>
                 <tr>
-                    <th>Student ID</th>
-                    <th>Name</th>
+                    <th data-label="Select"><span class="visually-hidden">Select</span></th>
+                    {{ ui.sort_head('Student ID', 'id_asc', 'id_desc', 'list_students', filters) }}
+                    {{ ui.sort_head('Name', 'name_asc', 'name_desc', 'list_students', filters) }}
                     <th>Program</th>
                     <th>Year and Section</th>
                     <th>Status</th>
@@ -74,8 +106,9 @@
             <tbody>
                 {% for s in students %}
                 <tr>
+                    <td><input type="checkbox" form="bulk-form" name="student_ids" value="{{ s.id }}" class="form-check-input" aria-label="Select {{ s.full_name }}"></td>
                     <td><span class="id-badge">{{ s.student_no }}</span></td>
-                    <td class="fw-medium text-nowrap">{{ s.formal_name }}</td>
+                    <td class="fw-medium"><a class="name-link" href="{{ url_for('view_student', student_id=s.id) }}">{{ s.formal_name }}</a></td>
                     <td>{{ s.program.code }}</td>
                     <td class="text-nowrap">{{ s.year_level.label }}, {{ s.section.name }}</td>
                     <td>{{ ui.status(s.status) }}</td>
@@ -83,7 +116,7 @@
                         <div class="row-actions">
                             <a href="{{ url_for('view_student', student_id=s.id) }}" class="btn btn-plain">View</a>
                             <a href="{{ url_for('edit_student', student_id=s.id) }}" class="btn btn-plain">Edit</a>
-                            <form method="POST" action="{{ url_for('archive_student', student_id=s.id) }}" onsubmit="return confirm('Archive student {{ s.student_no }}?');">
+                            <form method="POST" action="{{ url_for('archive_student', student_id=s.id) }}" data-confirm="Archive {{ s.full_name }} ({{ s.student_no }})? The record moves to the Archived list, and an admin can restore it." data-confirm-button="Archive">
                                 {{ action_form.hidden_tag() }}
                                 <button type="submit" class="btn btn-plain-danger">Archive</button>
                             </form>
@@ -91,7 +124,7 @@
                     </td>
                 </tr>
                 {% else %}
-                <tr><td colspan="6" class="text-center text-muted py-5">No student records match these filters.</td></tr>
+                <tr><td colspan="7" class="text-center text-muted py-5">No student records match these filters.</td></tr>
                 {% endfor %}
             </tbody>
         </table>

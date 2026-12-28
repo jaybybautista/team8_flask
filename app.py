@@ -8,6 +8,7 @@ Run locally:
     3. python app.py
 """
 
+import mimetypes
 import os
 from datetime import datetime, timedelta
 from flask import (
@@ -26,6 +27,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
+from academics import academics, build_grade_report, open_classes_for
 from forms import (
     ActionForm,
     ChangePasswordForm,
@@ -54,6 +56,7 @@ from models import ActivityLog, Program, Section, Student, User, YearLevel, db
 # =====================================================================
 SYSTEM_NAME = "Student Records System"
 ITEMS_PER_PAGE = 5
+PAGE_SIZES = (5, 10, 25, 50)
 DEFAULT_STUDENT_PASSWORD_PREFIX = "Student@"
 
 MYSQL_HOST = os.environ.get("MYSQL_HOST", "localhost")
@@ -61,6 +64,9 @@ MYSQL_PORT = int(os.environ.get("MYSQL_PORT", "3306"))
 MYSQL_USER = os.environ.get("MYSQL_USER", "root")
 MYSQL_PASSWORD = os.environ.get("MYSQL_PASSWORD", "")
 MYSQL_DB = os.environ.get("MYSQL_DB", "student_records")
+
+# Some Windows PCs label .js files as text/plain, which browsers refuse to run
+mimetypes.add_type("text/javascript", ".js")
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "student-records-secret-key-2026")
@@ -77,6 +83,7 @@ if app.config["SQLALCHEMY_DATABASE_URI"].startswith("mysql"):
 
 db.init_app(app)
 csrf = CSRFProtect(app)
+app.register_blueprint(academics)
 
 
 # =====================================================================
@@ -89,6 +96,7 @@ def inject_globals():
         "action_form": ActionForm(),
         "system_name": SYSTEM_NAME,
         "current_year": datetime.now().year,
+        "today": datetime.now().strftime("%A, %B %d, %Y"),
     }
 
 
@@ -239,7 +247,7 @@ def dashboard():
     total_users = User.query.count()
 
     program_stats = (
-        db.session.query(Program.code, Program.name, func.count(Student.id).label("count"))
+        db.session.query(Program.id, Program.code, Program.name, func.count(Student.id).label("count"))
         .outerjoin(Student, (Student.program_id == Program.id) & (Student.is_archived.is_(False)))
         .filter(Program.is_active.is_(True))
         .group_by(Program.id, Program.code, Program.name)
@@ -278,6 +286,7 @@ def dashboard():
         recent_added=recent_added,
         recent_updated=recent_updated,
         recent_logs=recent_logs,
+        open_classes=open_classes_for(user),
     )
 
 
@@ -300,8 +309,11 @@ def my_record():
 @role_required("Admin", "Staff")
 def list_students():
     page = request.args.get("page", 1, type=int)
+    per_page = request.args.get("per_page", ITEMS_PER_PAGE, type=int)
+    if per_page not in PAGE_SIZES:
+        per_page = ITEMS_PER_PAGE
     pagination = build_student_query(request.args, archived=False).paginate(
-        page=page, per_page=ITEMS_PER_PAGE, error_out=False
+        page=page, per_page=per_page, error_out=False
     )
     filters = {
         "q": clean_text(request.args.get("q", "")),
@@ -309,6 +321,8 @@ def list_students():
         "year_level_id": request.args.get("year_level_id", type=int),
         "status": request.args.get("status", ""),
         "sort": request.args.get("sort", "date_desc"),
+        "per_page": per_page,
+        "mine": "1" if request.args.get("mine") else None,
     }
     return render_template(
         "students.html",
@@ -316,8 +330,59 @@ def list_students():
         pagination=pagination,
         programs=Program.query.order_by(Program.code.asc()).all(),
         years=YearLevel.query.order_by(YearLevel.level_number.asc()).all(),
+        sections=Section.query.order_by(Section.name.asc()).all(),
+        page_sizes=PAGE_SIZES,
         filters=filters,
     )
+
+
+@app.route("/students/bulk", methods=["POST"])
+@role_required("Admin", "Staff")
+def bulk_update_students():
+    """Applies one change to all ticked students. The change looks like 'status:Irregular' or 'section:2'."""
+    user = get_current_user()
+    back = redirect(url_for("list_students"))
+    students = Student.query.filter(
+        Student.id.in_(request.form.getlist("student_ids", type=int)), Student.is_archived.is_(False)
+    ).all()
+    kind, _, value = request.form.get("change", "").partition(":")
+    if not students or not kind:
+        flash("Tick at least one student and choose a change.", "warning")
+        return back
+
+    if kind == "archive":
+        for s in students:
+            archive_record(s, user)
+        done = "archived"
+    elif kind == "status" and value in ("Enrolled", "Irregular", "Graduated"):
+        for s in students:
+            s.status, s.updated_by = value, user.id
+        done = f"set to {value}"
+    elif kind in ("year", "section") and value.isdigit():
+        target = db.session.get(YearLevel if kind == "year" else Section, int(value))
+        if not target or not target.is_active:
+            abort(400)
+        for s in students:
+            setattr(s, "year_level_id" if kind == "year" else "section_id", target.id)
+            s.updated_by = user.id
+        done = f"moved to {target.label if kind == 'year' else target.name}"
+    else:
+        abort(400)
+
+    log_activity(user.id, "BULK_UPDATE", f"{', '.join(s.student_no for s in students)} {done}.")
+    db.session.commit()
+    flash(f"{len(students)} student{'' if len(students) == 1 else 's'} {done}.", "success")
+    return back
+
+
+def archive_record(student, user):
+    """Marks a student as archived (saved when caller commits)."""
+    student.previous_status = student.status
+    student.status = "Archived"
+    student.is_archived = True
+    student.archived_at = datetime.now()
+    student.archived_by = user.id
+    student.updated_by = user.id
 
 
 @app.route("/students/export")
@@ -405,7 +470,10 @@ def view_student(student_id):
         joinedload(Student.updater),
         joinedload(Student.archiver),
     ).filter_by(id=student_id).first_or_404()
-    return render_template("student_detail.html", student=student, is_student_view=False)
+    # Admin sees every subject. Staff see only the subjects they teach.
+    user = get_current_user()
+    report = build_grade_report(student, teacher_id=None if user.role == "Admin" else user.id)
+    return render_template("student_detail.html", student=student, is_student_view=False, report=report)
 
 
 @app.route("/students/<int:student_id>/edit", methods=["GET", "POST"])
@@ -491,12 +559,7 @@ def archive_student(student_id):
     if not student:
         abort(404)
     if not student.is_archived:
-        student.previous_status = student.status
-        student.status = "Archived"
-        student.is_archived = True
-        student.archived_at = datetime.now()
-        student.archived_by = user.id
-        student.updated_by = user.id
+        archive_record(student, user)
         log_activity(user.id, "ARCHIVE_STUDENT", f"Archived student {student.student_no} ({student.full_name}).")
         db.session.commit()
         flash(f"Student {student.student_no} archived.", "success")

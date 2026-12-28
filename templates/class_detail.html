@@ -1,0 +1,126 @@
+{% extends 'base.html' %}
+{% import '_macros.html' as ui %}
+{% block title %}{{ offering.subject.code }} | {{ system_name }}{% endblock %}
+
+{% block content %}
+<div class="print-only">{{ system_name }}</div>
+<div class="page-head">
+    <div>
+        <h1>{{ offering.subject.code }}: {{ offering.subject.title }}</h1>
+        <p>{{ offering.section_label }}. {{ offering.term }}. {{ offering.teacher.full_name }}.</p>
+    </div>
+    <div class="page-actions">
+        <a href="{{ url_for('academics.list_classes') }}" class="btn btn-plain">Back to Classes</a>
+        <button type="button" class="btn btn-plain" data-print>Print</button>
+        <a href="{{ url_for('academics.export_grades', class_id=offering.id) }}" class="btn btn-plain">Export CSV</a>
+        {% if current_user.role == 'Admin' %}
+        {% if not enrollments %}
+        <form method="POST" action="{{ url_for('academics.delete_class', class_id=offering.id) }}" data-confirm="Delete this empty class? This cannot be undone." data-confirm-button="Delete">
+            {{ action_form.hidden_tag() }}
+            <button type="submit" class="btn btn-plain-danger">Delete</button>
+        </form>
+        {% endif %}
+        <a href="{{ url_for('academics.edit_class', class_id=offering.id) }}" class="btn btn-brand">Edit Class</a>
+        {% endif %}
+    </div>
+</div>
+
+{% if offering.is_submitted %}
+<div class="alert alert-info d-flex flex-wrap justify-content-between align-items-center gap-3">
+    <span>Grades were submitted on {{ offering.submitted_at.strftime('%b %d, %Y %I:%M %p') }}. They are locked and visible to students.{% if current_user.role != 'Admin' %} Ask an admin to reopen the class if a grade needs correcting.{% endif %}</span>
+    {% if current_user.role == 'Admin' %}
+    <form method="POST" action="{{ url_for('academics.reopen_grades', class_id=offering.id) }}" class="d-print-none" data-confirm="Reopen this class for corrections? Its grades will be hidden from students until the staff member submits them again." data-confirm-button="Reopen">
+        {{ action_form.hidden_tag() }}
+        <button type="submit" class="btn btn-plain">Reopen Grades</button>
+    </form>
+    {% endif %}
+</div>
+{% else %}
+<div class="card mb-4 d-print-none">
+    <div class="card-header"><h2>Enroll Students</h2></div>
+    <div class="card-body d-flex flex-wrap align-items-end gap-3">
+        <form method="POST" action="{{ url_for('academics.enroll_students', class_id=offering.id) }}" class="enroll-form">
+            {{ action_form.hidden_tag() }}
+            <div>
+                <label class="form-label" for="student_no">Student ID</label>
+                <input type="text" id="student_no" name="student_no" class="form-control" list="available-students" placeholder="Type an ID or name" autocomplete="off" required>
+                <datalist id="available-students">
+                    {% for s in available %}<option value="{{ s.student_no }}">{{ s.formal_name }}</option>{% endfor %}
+                </datalist>
+            </div>
+            <button type="submit" class="btn btn-brand">Enroll</button>
+        </form>
+        {% if in_section %}
+        <form method="POST" action="{{ url_for('academics.enroll_students', class_id=offering.id) }}" data-confirm="Enroll {{ in_section|length }} student{{ '' if in_section|length == 1 else 's' }} from {{ offering.section_label }}?" data-confirm-button="Enroll">
+            {{ action_form.hidden_tag() }}
+            <input type="hidden" name="whole_section" value="1">
+            <button type="submit" class="btn btn-plain">Enroll Whole Section ({{ in_section|length }})</button>
+        </form>
+        {% else %}
+        <span class="text-muted small pb-2">Everyone in {{ offering.section_label }} is already enrolled.</span>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+
+<div class="card">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h2>Grade Sheet</h2>
+        <span class="d-flex align-items-center gap-3"><span class="small text-muted fw-normal">{{ offering.graded_count }} of {{ enrollments|length }} graded</span>{{ ui.class_state(offering) }}</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-stack mb-0">
+            <thead><tr><th>Student ID</th><th>Name</th><th>Grade</th><th>Remarks</th>{% if not offering.is_submitted %}<th class="text-end d-print-none">Actions</th>{% endif %}</tr></thead>
+            <tbody>
+                {% for e in enrollments %}
+                <tr>
+                    <td><a class="id-badge" href="{{ url_for('view_student', student_id=e.student.id) }}">{{ e.student.student_no }}</a></td>
+                    <td class="fw-medium"><span>{{ e.student.formal_name }}{% if e.student.is_archived %} <span class="tag">Archived</span>{% endif %}</span></td>
+                    <td>
+                        {% if can_grade %}
+                        {% set name = 'grade-' ~ e.id %}
+                        <div>
+                            <input type="text" form="grade-form" name="{{ name }}" value="{{ entered.get(name, e.grade_text) }}" maxlength="4" autocomplete="off"
+                                   class="form-control grade-input {% if errors.get(name) %}is-invalid{% endif %}" aria-label="Grade of {{ e.student.full_name }}">
+                            {% if errors.get(name) %}<div class="invalid-feedback">{{ errors[name] }}</div>{% endif %}
+                        </div>
+                        {% else %}
+                        <span class="fw-semibold">{{ e.grade_text or '-' }}</span>
+                        {% endif %}
+                    </td>
+                    <td>{% if e.remarks %}{{ ui.remarks(e.remarks) }}{% else %}-{% endif %}</td>
+                    {% if not offering.is_submitted %}
+                    <td class="d-print-none">
+                        <div class="row-actions">
+                            {% if not e.is_graded %}<button type="submit" form="remove-{{ e.id }}" class="btn btn-plain-danger" aria-label="Remove {{ e.student.full_name }}">Remove</button>{% endif %}
+                        </div>
+                    </td>
+                    {% endif %}
+                </tr>
+                {% else %}
+                <tr><td colspan="5" class="text-center text-muted py-5">No students are enrolled yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if can_grade and enrollments %}
+    <div class="card-body grade-actions d-print-none">
+        <p class="small text-muted mb-0">Type a grade from 1.00 (highest) to 5.00 (failed). Type INC for incomplete or DRP for dropped.</p>
+        <div class="page-actions">
+            <button type="submit" form="grade-form" name="action" value="save" class="btn btn-plain">Save Draft</button>
+            <button type="submit" form="grade-form" name="action" value="submit" class="btn btn-brand" data-confirm="Submit these grades? They will be locked and shown to students. Only an admin can reopen them." data-confirm-button="Submit Grades">Submit Grades</button>
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+{# Forms sit outside the table because HTML forms cannot be nested. Inputs join them through form="...". #}
+{% if can_grade %}
+<form id="grade-form" method="POST" action="{{ url_for('academics.save_grades', class_id=offering.id) }}" data-warn-unsaved>{{ action_form.hidden_tag() }}</form>
+{% endif %}
+{% if not offering.is_submitted %}
+{% for e in enrollments if not e.is_graded %}
+<form id="remove-{{ e.id }}" method="POST" action="{{ url_for('academics.remove_enrollment', class_id=offering.id, enrollment_id=e.id) }}" data-confirm="Remove {{ e.student.full_name }} from this class?" data-confirm-button="Remove">{{ action_form.hidden_tag() }}</form>
+{% endfor %}
+{% endif %}
+{% endblock %}

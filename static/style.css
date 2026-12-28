@@ -230,3 +230,78 @@ code { font-family: inherit; font-size: inherit; font-weight: 500; }
 /* Keeps the Add button level with the inputs even when an error shows below them */
 @media (min-width: 768px) { .add-button { padding-top: 1.65rem; } }
 .col-auto.add-button { padding-top: 1.65rem; }
+
+/* ---------- Header stays visible while scrolling ---------- */
+.site-nav { position: sticky; top: 0; z-index: 1020; }
+.skip-link { position: absolute; left: 1rem; top: -4rem; z-index: 1100; padding: 0.6rem 1rem; border-radius: 6px; background: #FFFFFF; }
+.skip-link:focus { top: 0.75rem; }
+
+/* ---------- Links inside tables and lists ---------- */
+.name-link { color: var(--ink); text-decoration: none; }
+.name-link:hover { color: var(--brand); text-decoration: underline; }
+a.id-badge { text-decoration: none; }
+a.id-badge:hover { text-decoration: underline; }
+.table th a { color: inherit; text-decoration: none; }
+.table th a:hover { text-decoration: underline; }
+.program-link { display: block; color: inherit; text-decoration: none; }
+.program-link:hover .program-code { color: var(--brand); text-decoration: underline; }
+
+/* ---------- Password toggle ---------- */
+.password-wrap { position: relative; }
+.password-wrap .form-control { padding-right: 4.25rem; background-image: none; }
+.password-wrap button {
+    position: absolute;
+    inset: 1px 1px 1px auto;
+    padding: 0 0.9rem;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--brand);
+    font-size: 0.82rem;
+    font-weight: 500;
+}
+.password-wrap button:hover { text-decoration: underline; }
+input::-ms-reveal { display: none; }
+
+/* ---------- Confirmation dialog ---------- */
+.modal-content { border: 0; border-radius: var(--radius); background-color: #FFFFFF; }
+.modal-body { padding: 1.5rem 1.5rem 0.5rem; }
+.modal-footer { border: 0; padding: 1rem 1.25rem 1.25rem; }
+
+.print-only { display: none; }
+
+/* ---------- Phone tables: one block per record ---------- */
+@media screen and (max-width: 767.98px) {
+    .table-stack.is-ready, .table-stack.is-ready tbody, .table-stack.is-ready tr { display: block; }
+    .table-stack.is-ready thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .table-stack.is-ready tr { padding: 0.75rem 1.25rem; border-bottom: 1px solid var(--line); }
+    .table-stack.is-ready tbody tr:last-child { border-bottom: 0; }
+    .table-stack.is-ready td { display: flex; justify-content: space-between; gap: 1.5rem; padding: 0.3rem 0; border: 0; text-align: right; overflow-wrap: anywhere; }
+    .table-stack.is-ready td[data-label]::before { content: attr(data-label); flex: none; color: var(--muted); font-size: 0.82rem; font-weight: 400; }
+    .table-stack.is-ready td[data-label^="Action"]:has(.row-actions) { padding-top: 0.6rem; }
+    .table-stack.is-ready td:has(.row-actions)::before { content: none; }
+    .table-stack.is-ready td[colspan] { justify-content: center; }
+    .table-stack .row-actions { flex: 1; flex-wrap: wrap; justify-content: flex-start; }
+    .table-stack .row-actions .btn { --bs-btn-font-size: 0.875rem; --bs-btn-padding-y: 0.5rem; --bs-btn-padding-x: 1rem; }
+}
+
+/* ---------- Printing a student record ---------- */
+@media print {
+    body { background: #FFFFFF; }
+    .site-nav, .site-footer, .page-actions, .alert-dismissible, .skip-link { display: none !important; }
+    .print-only { display: block; margin-bottom: 1.5rem; font-size: 0.9rem; color: var(--muted); }
+    .card { box-shadow: none; break-inside: avoid; }
+    .card-header, .card-body { padding-inline: 0; }
+}
+
+/* ---------- Classes and grades ---------- */
+.tag-red { color: #8A1818; background-color: #FBE3E3; }
+.text-brand { color: var(--brand); }
+.grade-input { width: 6rem; padding-block: 0.4rem; }
+.grade-actions, .bulk-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; }
+.grade-actions { border-top: 1px solid var(--line); }
+.enroll-form { display: flex; align-items: flex-end; gap: 0.5rem; }
+.bulk-bar { justify-content: flex-start; padding: 1rem 1.25rem; font-size: 0.9rem; }
+.bulk-bar .form-select { width: auto; }
+.form-check-input { border-color: #8FA3C2; }
+.form-check-input:checked, .form-check-input:indeterminate { background-color: var(--brand); border-color: var(--brand); }

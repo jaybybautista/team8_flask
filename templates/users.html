@@ -27,7 +27,7 @@
             </div>
             <div class="col-md-auto page-actions">
                 <button type="submit" class="btn btn-brand">Apply</button>
-                <a href="{{ url_for('list_users') }}" class="btn btn-plain">Clear</a>
+                {% if filters.q or filters.role %}<a href="{{ url_for('list_users') }}" class="btn btn-plain">Clear</a>{% endif %}
             </div>
         </form>
     </div>
@@ -35,7 +35,7 @@
 
 <div class="card">
     <div class="table-responsive">
-        <table class="table table-hover mb-0">
+        <table class="table table-hover table-stack mb-0">
             <thead>
                 <tr><th>Username</th><th>Full Name</th><th>Email</th><th>Role</th><th>Status</th><th class="text-end">Actions</th></tr>
             </thead>
@@ -51,7 +51,7 @@
                         <div class="row-actions">
                             <a href="{{ url_for('edit_user', user_id=u.id) }}" class="btn btn-plain">Edit</a>
                             {% if u.id != current_user.id %}
-                            <form method="POST" action="{{ url_for('toggle_user', user_id=u.id) }}" onsubmit="return confirm('{{ 'Deactivate' if u.is_active else 'Activate' }} the account {{ u.username }}?');">
+                            <form method="POST" action="{{ url_for('toggle_user', user_id=u.id) }}" data-confirm="{{ 'Deactivate' if u.is_active else 'Activate' }} the account of {{ u.full_name }} ({{ u.username }})?{{ ' They will not be able to sign in.' if u.is_active }}" data-confirm-button="{{ 'Deactivate' if u.is_active else 'Activate' }}">
                                 {{ action_form.hidden_tag() }}
                                 <button type="submit" class="btn {% if u.is_active %}btn-plain-danger{% else %}btn-plain{% endif %}">{{ 'Deactivate' if u.is_active else 'Activate' }}</button>
                             </form>

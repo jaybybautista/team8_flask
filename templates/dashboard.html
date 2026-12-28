@@ -15,7 +15,7 @@
 <div class="page-head">
     <div>
         <h1>Dashboard</h1>
-        <p>Signed in as {{ current_user.full_name }}</p>
+        <p>{{ today }}</p>
     </div>
     {% if current_user.role in ('Admin', 'Staff') %}
     <div class="page-actions">
@@ -40,7 +40,8 @@
                 <div class="col-6 col-md-3"><dt>Section</dt><dd>{{ student.section.name }}</dd></div>
             </dl>
             <div class="mt-4 page-actions">
-                <a href="{{ url_for('my_record') }}" class="btn btn-brand">View Full Record</a>
+                <a href="{{ url_for('academics.my_grades') }}" class="btn btn-brand">View My Grades</a>
+                <a href="{{ url_for('my_record') }}" class="btn btn-plain">View Full Record</a>
                 <a href="{{ url_for('profile') }}" class="btn btn-plain">Change Password</a>
             </div>
         </div>
@@ -56,19 +57,44 @@
         {{ stat('Registered Users', total_users) }}
     </div>
 
+    {% if open_classes %}
+    <div class="card mb-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h2>Classes Awaiting Grades</h2>
+            <a href="{{ url_for('academics.list_classes', state='open') }}" class="small">View all</a>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover table-stack mb-0">
+                <thead><tr><th>Subject</th><th>Section</th><th>Staff</th><th>Graded</th><th class="text-end">Actions</th></tr></thead>
+                <tbody>
+                    {% for c in open_classes %}
+                    <tr>
+                        <td><span><span class="id-badge">{{ c.subject.code }}</span> {{ c.subject.title }}</span></td>
+                        <td>{{ c.section_label }}</td>
+                        <td>{{ c.teacher.full_name }}</td>
+                        <td>{{ c.graded_count }} of {{ c.enrollments|length }}</td>
+                        <td><div class="row-actions"><a href="{{ url_for('academics.view_class', class_id=c.id) }}" class="btn btn-plain">{{ 'Open' if current_user.role == 'Admin' else 'Enter Grades' }}</a></div></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
     <div class="row g-4 mb-4">
         <div class="col-lg-5">
             <div class="card h-100">
                 <div class="card-header"><h2>Students per Program</h2></div>
-                {% set largest = program_stats|map(attribute=2)|max|default(0) %}
+                {% set largest = program_stats|map(attribute=3)|max|default(0) %}
                 <ul class="list-group list-group-flush">
-                    {% for code, name, count in program_stats %}
-                    <li class="list-group-item">
+                    {% for program_id, code, name, count in program_stats %}
+                    <li class="list-group-item"><a class="program-link" href="{{ url_for('list_students', program_id=program_id) }}">
                         <div class="d-flex justify-content-between align-items-baseline gap-3">
-                            <div><span class="fw-semibold">{{ code }}</span> <span class="text-muted small ms-1">{{ name }}</span></div>
+                            <div><span class="fw-semibold program-code">{{ code }}</span> <span class="text-muted small ms-1">{{ name }}</span></div>
                             <span class="fw-semibold">{{ count }}</span>
                         </div>
-                        <div class="program-bar" aria-hidden="true"><span style="width: {{ (count / largest * 100)|round if largest else 0 }}%"></span></div>
+                        <div class="program-bar" aria-hidden="true"><span style="width: {{ (count / largest * 100)|round if largest else 0 }}%"></span></div></a>
                     </li>
                     {% else %}
                     <li class="list-group-item text-muted">No active programs yet.</li>
@@ -113,7 +139,7 @@
                             {% for s in recent_added %}
                             <tr>
                                 <td><a href="{{ url_for('view_student', student_id=s.id) }}" class="id-badge">{{ s.student_no }}</a></td>
-                                <td>{{ s.full_name }}</td>
+                                <td><a class="name-link" href="{{ url_for('view_student', student_id=s.id) }}">{{ s.full_name }}</a></td>
                                 <td>{{ s.program.code }}</td>
                             </tr>
                             {% else %}
@@ -134,7 +160,7 @@
                             {% for s in recent_updated %}
                             <tr>
                                 <td><a href="{{ url_for('view_student', student_id=s.id) }}" class="id-badge">{{ s.student_no }}</a></td>
-                                <td>{{ s.full_name }}</td>
+                                <td><a class="name-link" href="{{ url_for('view_student', student_id=s.id) }}">{{ s.full_name }}</a></td>
                                 <td class="text-muted text-nowrap">{{ s.updated_at.strftime('%b %d, %Y') }}</td>
                             </tr>
                             {% else %}

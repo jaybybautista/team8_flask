@@ -20,7 +20,7 @@
             </div>
             <div class="col-md-auto page-actions">
                 <button type="submit" class="btn btn-brand">Search</button>
-                <a href="{{ url_for('archived_students') }}" class="btn btn-plain">Clear</a>
+                {% if filters.q %}<a href="{{ url_for('archived_students') }}" class="btn btn-plain">Clear</a>{% endif %}
             </div>
         </form>
     </div>
@@ -28,7 +28,7 @@
 
 <div class="card">
     <div class="table-responsive">
-        <table class="table table-hover mb-0">
+        <table class="table table-hover table-stack mb-0">
             <thead>
                 <tr>
                     <th>Student ID</th>
@@ -43,7 +43,7 @@
                 {% for s in students %}
                 <tr>
                     <td><span class="id-badge">{{ s.student_no }}</span></td>
-                    <td class="fw-medium text-nowrap">{{ s.formal_name }}</td>
+                    <td class="fw-medium"><a class="name-link" href="{{ url_for('view_student', student_id=s.id) }}">{{ s.formal_name }}</a></td>
                     <td>{{ s.program.code }}</td>
                     <td>{{ ui.status(s.previous_status or 'Enrolled') }}</td>
                     <td>{{ s.archiver.full_name if s.archiver else 'System' }}</td>
@@ -51,7 +51,7 @@
                         <div class="row-actions align-items-center">
                             <a href="{{ url_for('view_student', student_id=s.id) }}" class="btn btn-plain">View</a>
                             {% if current_user.role == 'Admin' %}
-                            <form method="POST" action="{{ url_for('restore_student', student_id=s.id) }}" onsubmit="return confirm('Restore student {{ s.student_no }}?');">
+                            <form method="POST" action="{{ url_for('restore_student', student_id=s.id) }}" data-confirm="Restore {{ s.full_name }} ({{ s.student_no }}) to the active student list?" data-confirm-button="Restore">
                                 {{ action_form.hidden_tag() }}
                                 <button type="submit" class="btn btn-brand">Restore</button>
                             </form>
@@ -62,7 +62,7 @@
                     </td>
                 </tr>
                 {% else %}
-                <tr><td colspan="6" class="text-center text-muted py-5">No archived records.</td></tr>
+                <tr><td colspan="6" class="text-center text-muted py-5">{{ 'No archived records match this search.' if filters.q else 'No archived records.' }}</td></tr>
                 {% endfor %}
             </tbody>
         </table>

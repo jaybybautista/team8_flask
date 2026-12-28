@@ -10,7 +10,8 @@ from datetime import datetime, timedelta
 import pymysql
 
 from app import DEFAULT_STUDENT_PASSWORD_PREFIX, MYSQL_DB, MYSQL_HOST, MYSQL_PASSWORD, MYSQL_PORT, MYSQL_USER, app
-from models import ActivityLog, Program, Section, Student, User, YearLevel, db
+from academics import current_term
+from models import ActivityLog, ClassOffering, Enrollment, Program, Section, Student, Subject, User, YearLevel, db
 
 
 def setup_mysql_database():
@@ -71,6 +72,7 @@ def seed_all():
         for username, email, full_name, role, password in [
             ("admin", "admin@school.edu", "System Administrator", "Admin", "Admin@2026"),
             ("staff1", "staff@school.edu", "Maria Santos", "Staff", "Staff@2026"),
+            ("staff2", "staff2@school.edu", "Ramon Garcia", "Staff", "Staff@2026"),
         ]:
             user = User.query.filter_by(username=username).first()
             if not user:
@@ -135,13 +137,49 @@ def seed_all():
                 ActivityLog(user_id=staff["staff1"].id, action="ARCHIVE_STUDENT", details="Archived student 2026-0008 (Hannah Quinto).", created_at=now - timedelta(days=1)),
             ])
 
+        # 7. Subjects, classes, enrollments and sample grades
+        subjects = {}
+        for code, title, units in [
+            ("IT 302", "Information Management", 3),
+            ("IT 401", "Special Topics on Web and Mobile 2", 3),
+            ("GE 101", "Ethics", 3),
+        ]:
+            subject = Subject.query.filter_by(code=code).first()
+            if not subject:
+                subject = Subject(code=code, title=title, units=units)
+                db.session.add(subject)
+                db.session.flush()
+            subjects[code] = subject
+
+        if ClassOffering.query.count() == 0:
+            this_term = current_term()
+            start = int(this_term[0][:4])
+            last_year = f"{start - 1}-{start}"
+            # subject, staff, year, school year, semester, submitted?, {student: grade}
+            for code, teacher, year, school_year, semester, submitted, grades in [
+                ("IT 302", "staff1", 3, last_year, "2nd Semester", True, {"2026-0001": 1.50, "2026-0002": 2.00, "2026-0004": 2.75}),
+                ("IT 401", "staff1", 4, *this_term, False, {"2026-0001": 1.50, "2026-0002": None, "2026-0004": None}),
+                ("GE 101", "staff2", 4, *this_term, False, {"2026-0001": None, "2026-0003": None}),
+            ]:
+                offering = ClassOffering(
+                    subject_id=subjects[code].id, program_id=programs["BSIT"].id, year_level_id=years[year].id,
+                    section_id=sections["Section A"].id, teacher_id=staff[teacher].id, school_year=school_year,
+                    semester=semester, submitted_at=now if submitted else None,
+                )
+                db.session.add(offering)
+                db.session.flush()
+                for sno, grade in grades.items():
+                    student = Student.query.filter_by(student_no=sno).first()
+                    db.session.add(Enrollment(class_id=offering.id, student_id=student.id, grade=grade))
+
         db.session.commit()
         print(f"=== Seed Complete ({MYSQL_DB}) ===")
         print(f"Programs: {Program.query.count()} | Year Levels: {YearLevel.query.count()} | Sections: {Section.query.count()}")
         print(f"Users: {User.query.count()} | Students: {Student.query.count()} (newly added: {added}) | Logs: {ActivityLog.query.count()}")
+        print(f"Subjects: {Subject.query.count()} | Classes: {ClassOffering.query.count()} | Enrollments: {Enrollment.query.count()}")
         print("\nDemo Accounts:")
         print("  Admin   : admin     / Admin@2026")
-        print("  Staff   : staff1    / Staff@2026")
+        print("  Staff   : staff1    / Staff@2026  (also staff2)")
         print("  Student : 2026-0001 / Student@2026-0001")
 
 

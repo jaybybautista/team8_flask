@@ -12,7 +12,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import joinedload
 from wtforms import SelectChoice
 
-from models import ActivityLog, Program, Section, Student, User, YearLevel, db
+from models import ActivityLog, ClassOffering, Enrollment, Program, Section, Student, User, YearLevel, db
 
 # Safe allow-list for dynamic sorting (prevents SQL injection)
 STUDENT_SORT_OPTIONS = {
@@ -131,6 +131,12 @@ def build_student_query(args, archived=False):
     status = args.get("status", "").strip()
     if not archived and status in ("Enrolled", "Irregular", "Graduated"):
         query = query.filter(Student.status == status)
+
+    # Staff only: limit the list to students in the classes they handle
+    user = get_current_user()
+    if args.get("mine") and user and user.role == "Staff":
+        my_ids = db.session.query(Enrollment.student_id).join(ClassOffering).filter(ClassOffering.teacher_id == user.id)
+        query = query.filter(Student.id.in_(my_ids))
 
     sort_key = args.get("sort", "date_desc")
     order_cols = STUDENT_SORT_OPTIONS.get(sort_key, STUDENT_SORT_OPTIONS["date_desc"])

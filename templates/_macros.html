@@ -2,9 +2,16 @@
 
 {% macro field(f, css="form-control", help=None) %}
 <label class="form-label" for="{{ kwargs.get('id', f.id) }}">{{ f.label.text }}</label>
+{% set fid = kwargs.get('id', f.id) %}
+{% if f.errors or help %}{% set _ = kwargs.update({'aria-describedby': fid ~ '-note'}) %}{% endif %}
+{% if f.errors %}{% set _ = kwargs.update({'aria-invalid': 'true'}) %}{% endif %}
 {{ f(class=css ~ (" is-invalid" if f.errors else ""), **kwargs) }}
-{% if help %}<div class="form-text">{{ help }}</div>{% endif %}
-{% for e in f.errors %}<div class="invalid-feedback">{{ e }}</div>{% endfor %}
+{% if f.errors or help %}
+<div id="{{ fid }}-note">
+    {% if help %}<div class="form-text">{{ help }}</div>{% endif %}
+    {% for e in f.errors %}<div class="invalid-feedback">{{ e }}</div>{% endfor %}
+</div>
+{% endif %}
 {% endmacro %}
 
 {% macro status(value) %}
@@ -15,12 +22,65 @@
 <span class="tag {% if is_active %}tag-green{% endif %}">{{ 'Active' if is_active else 'Inactive' }}</span>
 {% endmacro %}
 
+{% macro class_state(offering) %}
+<span class="tag {{ 'tag-green' if offering.is_submitted else 'tag-amber' }}">{{ 'Submitted' if offering.is_submitted else 'Grading open' }}</span>
+{% endmacro %}
+
+{% macro remarks(text) %}
+{% if text %}<span class="tag {% if text == 'Passed' %}tag-green{% elif text == 'Failed' %}tag-red{% elif text == 'Incomplete' %}tag-amber{% endif %}">{{ text }}</span>{% endif %}
+{% endmacro %}
+
+{# One card per term. Only submitted grades are shown. #}
+{% macro grade_report(report, show_gwa=True) %}
+{% for term in report %}
+<div class="card mb-4">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <h2>{{ term.label }}</h2>
+        {% if show_gwa and term.gwa is not none %}
+        <span>General weighted average: <span class="text-brand">{{ term.gwa }}</span>{% if not term.is_complete %} <span class="small text-muted fw-normal">(partial)</span>{% endif %}</span>
+        {% endif %}
+    </div>
+    <div class="table-responsive">
+        <table class="table table-stack mb-0">
+            <thead><tr><th>Code</th><th>Subject</th><th>Units</th><th>Instructor</th><th>Grade</th><th>Remarks</th></tr></thead>
+            <tbody>
+                {% for e in term.rows %}
+                {% set posted = e.offering.is_submitted %}
+                <tr>
+                    <td class="id-badge">{{ e.offering.subject.code }}</td>
+                    <td>{{ e.offering.subject.title }}</td>
+                    <td>{{ e.offering.subject.units }}</td>
+                    <td>{{ e.offering.teacher.full_name }}</td>
+                    {% if posted %}
+                    <td class="fw-semibold">{{ e.grade_text or '-' }}</td>
+                    <td>{{ remarks(e.remarks) }}</td>
+                    {% else %}
+                    <td>-</td>
+                    <td class="text-muted">Not yet posted</td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endfor %}
+{% endmacro %}
+
 {% macro action_name(action) %}{{ action|replace('_', ' ')|title }}{% endmacro %}
+
+{# Column heading that sorts by asc_key, then desc_key on the next click #}
+{% macro sort_head(text, asc_key, desc_key, endpoint, filters) %}
+{% set on_asc = filters.sort == asc_key %}{% set on_desc = filters.sort == desc_key %}
+<th data-label="{{ text }}" {% if on_asc or on_desc %}aria-sort="{{ 'ascending' if on_asc else 'descending' }}"{% endif %}>
+    <a href="{{ url_for(endpoint, **dict(filters, sort=desc_key if on_asc else asc_key)) }}" title="Sort by {{ text }}">{{ text }} <span aria-hidden="true">{{ '↑' if on_asc else '↓' if on_desc else '↕' }}</span></a>
+</th>
+{% endmacro %}
 
 {% macro pager(pagination, endpoint, filters) %}
 {% if pagination.pages > 1 %}
 <nav class="mt-3 d-flex flex-wrap justify-content-between align-items-center gap-2" aria-label="Pages">
-    <span class="small text-muted">Page {{ pagination.page }} of {{ pagination.pages }}</span>
+    <span class="small text-muted">Showing {{ pagination.first }} to {{ pagination.last }} of {{ pagination.total }}</span>
     <ul class="pagination pagination-sm mb-0">
         <li class="page-item {% if not pagination.has_prev %}disabled{% endif %}">
             {% if pagination.has_prev %}<a class="page-link" href="{{ url_for(endpoint, page=pagination.prev_num, **filters) }}">Previous</a>{% else %}<span class="page-link">Previous</span>{% endif %}
