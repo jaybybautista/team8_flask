@@ -3,44 +3,57 @@
 {% block title %}{{ title }} | {{ system_name }}{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center">
-    <div class="col-lg-10 col-xl-9">
-        <div class="page-head"><div><h1>{{ title }}</h1><p>All fields are required.</p></div></div>
-        {% if not is_edit %}
-        <div class="alert alert-info">
-            Saving also creates the student's portal account. The username is the Student ID, and the temporary password is <code>Student@&lt;Student ID&gt;</code>.
-        </div>
-        {% endif %}
+{% set back_url = url_for('view_student', student_id=student.id) if is_edit else url_for('list_students') %}
+<a href="{{ back_url }}" class="back-link">{{ 'Back to profile' if is_edit else 'Back to students' }}</a>
+<div class="page-head">
+    <div>
+        <h1>{{ title }}</h1>
+        <p>{% if is_edit %}{{ student.full_name }}, {{ student.student_no }}. {% endif %}Fields marked{{ ui.star() }} are required.</p>
+    </div>
+</div>
+{% if not is_edit %}
+<div class="alert alert-info">
+    Saving also creates the student's portal account. The username is the Student ID, and the temporary password is <code>Student@&lt;Student ID&gt;</code>.
+</div>
+{% endif %}
 
-        <div class="card">
-            <div class="card-body p-4">
-                <form method="POST" novalidate>
-                    {{ form.hidden_tag() }}
-                    <h2 class="form-section">Personal Information</h2>
-                    <div class="row g-3">
-                        <div class="col-md-4">{{ ui.field(form.student_no, placeholder="2026-0009") }}</div>
-                        <div class="col-md-4">{{ ui.field(form.first_name) }}</div>
-                        <div class="col-md-4">{{ ui.field(form.last_name) }}</div>
+<form method="POST" novalidate data-blocks="form">
+    {{ form.hidden_tag() }}
+    <div class="row g-4">
+        <div class="col-xl-8">
+            <div class="card h-100">
+                <div class="card-header"><h2>Personal Information</h2></div>
+                <div class="card-body">
+                    <div class="row g-4">
+                        <div class="col-md-6">{{ ui.field(form.first_name) }}</div>
+                        <div class="col-md-6">{{ ui.field(form.last_name) }}</div>
                         <div class="col-md-6">{{ ui.field(form.email, placeholder="student@school.edu") }}</div>
                         <div class="col-md-6">{{ ui.field(form.contact_number, placeholder="09171234567") }}</div>
                         <div class="col-12">{{ ui.field(form.address) }}</div>
                     </div>
-
-                    <h2 class="form-section">Academic Details</h2>
-                    <div class="row g-3">
-                        <div class="col-md-6">{{ ui.field(form.program_id, css="form-select") }}</div>
-                        <div class="col-md-6">{{ ui.field(form.year_level_id, css="form-select") }}</div>
-                        <div class="col-md-6">{{ ui.field(form.section_id, css="form-select") }}</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-4">
+            <div class="card h-100">
+                <div class="card-header"><h2>Academic Details</h2></div>
+                <div class="card-body">
+                    <div class="row g-4">
+                        <div class="col-md-6">{{ ui.field(form.student_no, placeholder="2026-0009") }}</div>
                         <div class="col-md-6">{{ ui.field(form.status, css="form-select") }}</div>
+                        <div class="col-12">{{ ui.field(form.program_id, css="form-select") }}</div>
+                        <div class="col-12" data-major-field>{{ ui.field(form.major_id, css="form-select") }}</div>
+                        <div class="col-md-6">{{ ui.field(form.year_level_id, css="form-select") }}</div>
+                        <div class="col-md-6">{{ ui.field(form.block_id, css="form-select") }}</div>
+                        {% if form.class_id %}<div class="col-12">{{ ui.field(form.class_id, css="form-select", help="The student is enrolled in this class right away.") }}</div>{% endif %}
                     </div>
-
-                    <div class="mt-4 page-actions">
-                        {{ form.submit(class="btn btn-brand") }}
-                        <a href="{{ url_for('view_student', student_id=student.id) if is_edit else url_for('list_students') }}" class="btn btn-plain">Cancel</a>
-                    </div>
-                </form>
+                </div>
             </div>
         </div>
     </div>
-</div>
+    <div class="page-actions form-actions">
+        <a href="{{ back_url }}" class="btn btn-plain">Cancel</a>
+        {{ form.submit(class="btn btn-brand", value="Save Changes" if is_edit else "Save Student") }}
+    </div>
+</form>
 {% endblock %}

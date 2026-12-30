@@ -26,6 +26,7 @@ from flask_wtf.csrf import CSRFProtect
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
+from wtforms import SelectChoice
 
 from academics import academics, build_grade_report, open_classes_for
 from forms import (
@@ -34,22 +35,25 @@ from forms import (
     LoginForm,
     ProfileForm,
     ProgramForm,
-    SectionForm,
     StudentForm,
     UserForm,
     YearLevelForm,
 )
 from helpers import (
+    all_blocks,
     build_student_query,
     build_students_csv,
     clean_text,
     get_current_user,
+    get_student_or_403,
     log_activity,
     login_required,
+    only_own_students,
     populate_student_choices,
     role_required,
+    set_block_count,
 )
-from models import ActivityLog, Program, Section, Student, User, YearLevel, db
+from models import ActivityLog, Block, ClassOffering, Enrollment, Major, Program, Student, User, YearLevel, db
 
 # =====================================================================
 # CONFIGURATION (XAMPP MySQL defaults)
@@ -237,18 +241,21 @@ def dashboard():
         student = Student.query.options(
             joinedload(Student.program),
             joinedload(Student.year_level),
-            joinedload(Student.section),
+            joinedload(Student.block),
         ).filter_by(user_id=user.id).first()
         return render_template("dashboard.html", student=student)
 
-    total_enrolled = Student.query.filter(Student.is_archived.is_(False), Student.status.in_(["Enrolled", "Irregular"])).count()
+    # Staff see figures and lists for their own students only
+    students = only_own_students(Student.query, user)
+    total_enrolled = students.filter(Student.is_archived.is_(False), Student.status.in_(["Enrolled", "Irregular"])).count()
     total_programs = Program.query.filter_by(is_active=True).count()
-    total_archived = Student.query.filter(or_(Student.is_archived.is_(True), Student.status == "Graduated")).count()
+    total_archived = students.filter(or_(Student.is_archived.is_(True), Student.status == "Graduated")).count()
     total_users = User.query.count()
+    total_classes = ClassOffering.query.filter_by(teacher_id=user.id).count()
 
     program_stats = (
         db.session.query(Program.id, Program.code, Program.name, func.count(Student.id).label("count"))
-        .outerjoin(Student, (Student.program_id == Program.id) & (Student.is_archived.is_(False)))
+        .outerjoin(Student, (Student.program_id == Program.id) & Student.is_archived.is_(False) & Student.id.in_(students.with_entities(Student.id)))
         .filter(Program.is_active.is_(True))
         .group_by(Program.id, Program.code, Program.name)
         .order_by(Program.code.asc())
@@ -256,21 +263,22 @@ def dashboard():
     )
 
     recent_added = (
-        Student.query.options(joinedload(Student.program))
+        students.options(joinedload(Student.program))
         .filter_by(is_archived=False)
         .order_by(Student.created_at.desc(), Student.id.desc())
         .limit(5)
         .all()
     )
     recent_updated = (
-        Student.query.options(joinedload(Student.program))
+        students.options(joinedload(Student.program))
         .filter_by(is_archived=False)
         .order_by(Student.updated_at.desc(), Student.id.desc())
         .limit(5)
         .all()
     )
+    logs = ActivityLog.query if user.role == "Admin" else ActivityLog.query.filter_by(user_id=user.id)
     recent_logs = (
-        ActivityLog.query.options(joinedload(ActivityLog.user))
+        logs.options(joinedload(ActivityLog.user))
         .order_by(ActivityLog.created_at.desc(), ActivityLog.id.desc())
         .limit(5)
         .all()
@@ -282,6 +290,7 @@ def dashboard():
         total_programs=total_programs,
         total_archived=total_archived,
         total_users=total_users,
+        total_classes=total_classes,
         program_stats=program_stats,
         recent_added=recent_added,
         recent_updated=recent_updated,
@@ -300,7 +309,7 @@ def my_record():
     student = Student.query.options(
         joinedload(Student.program),
         joinedload(Student.year_level),
-        joinedload(Student.section),
+        joinedload(Student.block),
     ).filter_by(user_id=user.id).first()
     return render_template("student_detail.html", student=student, is_student_view=True)
 
@@ -319,10 +328,11 @@ def list_students():
         "q": clean_text(request.args.get("q", "")),
         "program_id": request.args.get("program_id", type=int),
         "year_level_id": request.args.get("year_level_id", type=int),
+        "major_id": request.args.get("major_id", type=int),
+        "block_id": request.args.get("block_id", type=int),
         "status": request.args.get("status", ""),
         "sort": request.args.get("sort", "date_desc"),
         "per_page": per_page,
-        "mine": "1" if request.args.get("mine") else None,
     }
     return render_template(
         "students.html",
@@ -330,7 +340,8 @@ def list_students():
         pagination=pagination,
         programs=Program.query.order_by(Program.code.asc()).all(),
         years=YearLevel.query.order_by(YearLevel.level_number.asc()).all(),
-        sections=Section.query.order_by(Section.name.asc()).all(),
+        majors=Major.query.order_by(Major.name.asc()).all(),
+        blocks=all_blocks(),
         page_sizes=PAGE_SIZES,
         filters=filters,
     )
@@ -339,10 +350,10 @@ def list_students():
 @app.route("/students/bulk", methods=["POST"])
 @role_required("Admin", "Staff")
 def bulk_update_students():
-    """Applies one change to all ticked students. The change looks like 'status:Irregular' or 'section:2'."""
+    """Applies one change to all ticked students. The change looks like 'status:Irregular' or 'block:2'."""
     user = get_current_user()
     back = redirect(url_for("list_students"))
-    students = Student.query.filter(
+    students = only_own_students(Student.query, user).filter(
         Student.id.in_(request.form.getlist("student_ids", type=int)), Student.is_archived.is_(False)
     ).all()
     kind, _, value = request.form.get("change", "").partition(":")
@@ -358,14 +369,18 @@ def bulk_update_students():
         for s in students:
             s.status, s.updated_by = value, user.id
         done = f"set to {value}"
-    elif kind in ("year", "section") and value.isdigit():
-        target = db.session.get(YearLevel if kind == "year" else Section, int(value))
+    elif kind in ("year", "block") and value.isdigit():
+        target = db.session.get(YearLevel if kind == "year" else Block, int(value))
         if not target or not target.is_active:
             abort(400)
+        others = [s.student_no for s in students if kind == "block" and s.program_id != target.program_id]
+        if others:
+            flash(f"{target.name} is for {target.group_label}. Not in that program: {', '.join(others)}. No student was moved.", "warning")
+            return back
         for s in students:
-            setattr(s, "year_level_id" if kind == "year" else "section_id", target.id)
+            setattr(s, "year_level_id" if kind == "year" else "block_id", target.id)
             s.updated_by = user.id
-        done = f"moved to {target.label if kind == 'year' else target.name}"
+        done = f"moved to {target.label}"
     else:
         abort(400)
 
@@ -405,6 +420,17 @@ def add_student():
     user = get_current_user()
     form = StudentForm()
     populate_student_choices(form)
+    if user.role == "Admin":
+        del form.class_id
+    else:
+        # Staff only see students in their classes, so a new student goes straight into one of them
+        my_classes = open_classes_for(user, limit=None)
+        if not my_classes:
+            flash("You need a class that is still open for grading before you can add a student. Ask an admin to assign one.", "warning")
+            return redirect(url_for("list_students"))
+        form.class_id.choices = [SelectChoice(0, "Select a class")] + [
+            SelectChoice(c.id, f"{c.subject.code}, {c.block_label}, {c.term}") for c in my_classes
+        ]
 
     if form.validate_on_submit():
         student_no = clean_text(form.student_no.data).upper()
@@ -439,13 +465,15 @@ def add_student():
                     address=clean_text(form.address.data),
                     program_id=form.program_id.data,
                     year_level_id=form.year_level_id.data,
-                    section_id=form.section_id.data,
+                    block_id=form.block_id.data,
                     status=form.status.data,
                     created_by=user.id,
                     updated_by=user.id,
                 )
                 db.session.add(student)
                 db.session.flush()
+                if form.class_id:
+                    db.session.add(Enrollment(class_id=form.class_id.data, student_id=student.id))
 
                 log_activity(user.id, "CREATE_STUDENT", f"Added student {student_no} ({student.full_name}) and created login account.")
                 db.session.commit()
@@ -461,10 +489,11 @@ def add_student():
 @app.route("/students/<int:student_id>")
 @role_required("Admin", "Staff")
 def view_student(student_id):
+    get_student_or_403(student_id)
     student = Student.query.options(
         joinedload(Student.program),
         joinedload(Student.year_level),
-        joinedload(Student.section),
+        joinedload(Student.block),
         joinedload(Student.user_account),
         joinedload(Student.creator),
         joinedload(Student.updater),
@@ -480,14 +509,13 @@ def view_student(student_id):
 @role_required("Admin", "Staff")
 def edit_student(student_id):
     user = get_current_user()
-    student = db.session.get(Student, student_id)
-    if not student:
-        abort(404)
+    student = get_student_or_403(student_id)
     if student.is_archived:
         flash("Restore this archived record before editing.", "warning")
         return redirect(url_for("view_student", student_id=student.id))
 
     form = StudentForm()
+    del form.class_id
     populate_student_choices(form, student=student)
 
     if form.validate_on_submit():
@@ -519,7 +547,7 @@ def edit_student(student_id):
             student.address = clean_text(form.address.data)
             student.program_id = form.program_id.data
             student.year_level_id = form.year_level_id.data
-            student.section_id = form.section_id.data
+            student.block_id = form.block_id.data
             student.status = form.status.data
             student.updated_by = user.id
 
@@ -545,7 +573,8 @@ def edit_student(student_id):
         form.address.data = student.address
         form.program_id.data = student.program_id
         form.year_level_id.data = student.year_level_id
-        form.section_id.data = student.section_id
+        form.major_id.data = student.major_id
+        form.block_id.data = student.block_id
         form.status.data = student.status
 
     return render_template("student_form.html", form=form, title="Edit Student", is_edit=True, student=student)
@@ -555,9 +584,7 @@ def edit_student(student_id):
 @role_required("Admin", "Staff")
 def archive_student(student_id):
     user = get_current_user()
-    student = db.session.get(Student, student_id)
-    if not student:
-        abort(404)
+    student = get_student_or_403(student_id)
     if not student.is_archived:
         archive_record(student, user)
         log_activity(user.id, "ARCHIVE_STUDENT", f"Archived student {student.student_no} ({student.full_name}).")
@@ -573,8 +600,14 @@ def archived_students():
     pagination = build_student_query(request.args, archived=True).paginate(
         page=page, per_page=ITEMS_PER_PAGE, error_out=False
     )
-    filters = {"q": clean_text(request.args.get("q", ""))}
-    return render_template("archived.html", students=pagination.items, pagination=pagination, filters=filters)
+    filters = {"q": clean_text(request.args.get("q", "")), "block_id": request.args.get("block_id", type=int)}
+    return render_template(
+        "archived.html",
+        students=pagination.items,
+        pagination=pagination,
+        blocks=all_blocks(),
+        filters=filters,
+    )
 
 
 @app.route("/students/<int:student_id>/restore", methods=["POST"])
@@ -709,7 +742,7 @@ def toggle_user(user_id):
 
 
 # =====================================================================
-# 5. SYSTEM SETTINGS — PROGRAMS, YEAR LEVELS & SECTIONS (ADMIN ONLY)
+# 5. SYSTEM SETTINGS — PROGRAMS, MAJORS, BLOCKS & YEAR LEVELS (ADMIN ONLY)
 # =====================================================================
 @app.route("/settings", methods=["GET", "POST"])
 @role_required("Admin")
@@ -717,18 +750,20 @@ def settings():
     admin = get_current_user()
     program_form = ProgramForm(prefix="prog")
     year_form = YearLevelForm(prefix="year")
-    section_form = SectionForm(prefix="sec")
 
     if program_form.submit.data and program_form.validate_on_submit():
         code = clean_text(program_form.code.data).upper()
         if Program.query.filter_by(code=code).first():
             program_form.code.errors.append(f"Program '{code}' already exists.")
         else:
-            db.session.add(Program(code=code, name=clean_text(program_form.name.data), is_active=True))
+            program = Program(code=code, name=clean_text(program_form.name.data), is_active=True)
+            db.session.add(program)
+            db.session.flush()
+            set_block_count(program, None, 1)
             log_activity(admin.id, "CREATE_PROGRAM", f"Added program '{code}'.")
             db.session.commit()
-            flash(f"Program '{code}' added.", "success")
-            return redirect(url_for("settings"))
+            flash(f"Program '{code}' added with one block. Set its majors and number of blocks below.", "success")
+            return redirect(url_for("edit_program", program_id=program.id))
 
     if year_form.submit.data and year_form.validate_on_submit():
         label = clean_text(year_form.label.data)
@@ -741,25 +776,12 @@ def settings():
             flash(f"Year Level '{label}' added.", "success")
             return redirect(url_for("settings"))
 
-    if section_form.submit.data and section_form.validate_on_submit():
-        name = clean_text(section_form.name.data)
-        if Section.query.filter_by(name=name).first():
-            section_form.name.errors.append("Section already exists.")
-        else:
-            db.session.add(Section(name=name, is_active=True))
-            log_activity(admin.id, "CREATE_SECTION", f"Added section '{name}'.")
-            db.session.commit()
-            flash(f"Section '{name}' added.", "success")
-            return redirect(url_for("settings"))
-
     return render_template(
         "settings.html",
         program_form=program_form,
         year_form=year_form,
-        section_form=section_form,
         programs=Program.query.order_by(Program.code.asc()).all(),
         years=YearLevel.query.order_by(YearLevel.level_number.asc()).all(),
-        sections=Section.query.order_by(Section.name.asc()).all(),
     )
 
 
@@ -782,12 +804,105 @@ def edit_program(program_id):
             log_activity(admin.id, "UPDATE_PROGRAM", f"Updated program '{code}'.")
             db.session.commit()
             flash(f"Program '{code}' updated.", "success")
-            return redirect(url_for("settings"))
+            return redirect(url_for("edit_program", program_id=program.id))
     elif request.method == "GET":
         form.code.data = program.code
         form.name.data = program.name
 
-    return render_template("program_edit.html", form=form, program=program)
+    # One row for students without a major, then one row per major
+    rows = []
+    for major in [None, *program.majors]:
+        blocks = [b for b in program.blocks if b.major_id == (major.id if major else None) and b.is_active]
+        students = Student.query.join(Block, Student.block_id == Block.id).filter(
+            Block.program_id == program.id, Block.major_id == (major.id if major else None), Student.is_archived.is_(False)
+        ).count()
+        rows.append({"major": major, "blocks": blocks, "students": students})
+    return render_template("program_edit.html", form=form, program=program, rows=rows)
+
+
+def read_major_and_count(program, major=None):
+    """Reads the major name and number of blocks. Returns (name, count, error)."""
+    name = clean_text(request.form.get("name", ""))
+    count = request.form.get("count", type=int)
+    if count is None or not 0 <= count <= 26:
+        return name, count, "The number of blocks must be from 0 to 26."
+    if not 2 <= len(name) <= 100:
+        return name, count, "The major name must have 2 to 100 characters."
+    if any(m.name.lower() == name.lower() and m is not major for m in program.majors):
+        return name, count, f"{program.code} already has a major named '{name}'."
+    return name, count, None
+
+
+@app.route("/settings/programs/<int:program_id>/majors", methods=["POST"])
+@role_required("Admin")
+def add_major(program_id):
+    admin = get_current_user()
+    program = db.session.get(Program, program_id) or abort(404)
+    name, count, error = read_major_and_count(program)
+    if error:
+        flash(error, "warning")
+    else:
+        major = Major(program_id=program.id, name=name)
+        db.session.add(major)
+        db.session.flush()
+        set_block_count(program, major, count)
+        log_activity(admin.id, "CREATE_MAJOR", f"Added major '{name}' to {program.code} with {count} block(s).")
+        db.session.commit()
+        flash(f"Major '{name}' added with {count} block{'' if count == 1 else 's'}.", "success")
+    return redirect(url_for("edit_program", program_id=program.id))
+
+
+@app.route("/settings/programs/<int:program_id>/blocks", methods=["POST"])
+@role_required("Admin")
+def save_blocks(program_id):
+    """Saves one row: the number of blocks, and the name if the row is a major."""
+    admin = get_current_user()
+    program = db.session.get(Program, program_id) or abort(404)
+    back = redirect(url_for("edit_program", program_id=program.id))
+    major = None
+    if request.form.get("major_id"):
+        major = Major.query.filter_by(id=request.form.get("major_id", type=int), program_id=program.id).first_or_404()
+
+    if major:
+        name, count, error = read_major_and_count(program, major)
+    else:
+        name, count = "No major", request.form.get("count", type=int)
+        error = None if count is not None and 0 <= count <= 26 else "The number of blocks must be from 0 to 26."
+    if error:
+        flash(error, "warning")
+        return back
+
+    occupied = set_block_count(program, major, count)
+    if occupied:
+        names = ", ".join(sorted(b.name for b in occupied))
+        db.session.rollback()
+        flash(f"Not saved. {names} still has students. Move them to another block first.", "warning")
+        return back
+    if major:
+        major.name = name
+    log_activity(admin.id, "UPDATE_BLOCKS", f"{program.code}, {name}: {count} block(s).")
+    db.session.commit()
+    flash(f"{name}: {count} block{'' if count == 1 else 's'} saved.", "success")
+    return back
+
+
+@app.route("/settings/majors/<int:major_id>/delete", methods=["POST"])
+@role_required("Admin")
+def delete_major(major_id):
+    admin = get_current_user()
+    major = db.session.get(Major, major_id) or abort(404)
+    program, name = major.program, major.name
+    set_block_count(program, major, 0)
+    db.session.flush()
+    if Block.query.filter_by(major_id=major.id).count():  # blocks with students or classes are kept
+        db.session.rollback()
+        flash(f"'{name}' cannot be removed because students or classes are still using it.", "warning")
+    else:
+        db.session.delete(major)
+        log_activity(admin.id, "DELETE_MAJOR", f"Removed major '{name}' from {program.code}.")
+        db.session.commit()
+        flash(f"Major '{name}' removed.", "success")
+    return redirect(url_for("edit_program", program_id=program.id))
 
 
 @app.route("/settings/programs/<int:program_id>/toggle", methods=["POST"])
@@ -817,21 +932,6 @@ def toggle_year(year_id):
     log_activity(admin.id, "UPDATE_YEAR_LEVEL", f"Year Level '{yl.label}' {state}.")
     db.session.commit()
     flash(f"Year Level '{yl.label}' {state}.", "success")
-    return redirect(url_for("settings"))
-
-
-@app.route("/settings/sections/<int:section_id>/toggle", methods=["POST"])
-@role_required("Admin")
-def toggle_section(section_id):
-    admin = get_current_user()
-    sec = db.session.get(Section, section_id)
-    if not sec:
-        abort(404)
-    sec.is_active = not sec.is_active
-    state = "activated" if sec.is_active else "deactivated"
-    log_activity(admin.id, "UPDATE_SECTION", f"Section '{sec.name}' {state}.")
-    db.session.commit()
-    flash(f"Section '{sec.name}' {state}.", "success")
     return redirect(url_for("settings"))
 
 

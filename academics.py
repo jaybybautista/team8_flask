@@ -19,12 +19,13 @@ from sqlalchemy.orm import joinedload, selectinload
 from wtforms import SelectChoice
 
 from forms import ClassForm, SubjectForm
-from helpers import clean_text, get_current_user, log_activity, populate_student_choices, role_required, safe_csv_cell
-from models import ClassOffering, Enrollment, Student, Subject, User, db
+from helpers import all_blocks, clean_text, get_current_user, log_activity, populate_student_choices, role_required, safe_csv_cell
+from models import Block, ClassOffering, Enrollment, Student, Subject, User, db
 
 academics = Blueprint("academics", __name__)
 
 CLASSES_PER_PAGE = 10
+MAX_NAME_MATCHES = 10
 SEMESTERS = ("1st Semester", "2nd Semester", "Summer")
 GRADE_PATTERN = re.compile(r"^[1-5](\.\d{1,2})?$")
 
@@ -45,7 +46,7 @@ def class_query():
         joinedload(ClassOffering.subject),
         joinedload(ClassOffering.program),
         joinedload(ClassOffering.year_level),
-        joinedload(ClassOffering.section),
+        joinedload(ClassOffering.block).joinedload(Block.major),
         joinedload(ClassOffering.teacher),
         selectinload(ClassOffering.enrollments),
     )
@@ -194,6 +195,7 @@ def list_classes():
     filters = {
         "q": clean_text(request.args.get("q", "")),
         "term": request.args.get("term", ""),
+        "block_id": request.args.get("block_id", type=int),
         "state": request.args.get("state", ""),
     }
     query = class_query().join(Subject).join(User, ClassOffering.teacher_id == User.id)
@@ -208,6 +210,8 @@ def list_classes():
     if "|" in filters["term"]:
         school_year, semester = filters["term"].split("|", 1)
         query = query.filter(ClassOffering.school_year == school_year, ClassOffering.semester == semester)
+    if filters["block_id"]:
+        query = query.filter(ClassOffering.block_id == filters["block_id"])
     if filters["state"] == "open":
         query = query.filter(ClassOffering.submitted_at.is_(None))
     elif filters["state"] == "submitted":
@@ -222,6 +226,7 @@ def list_classes():
         pagination=pagination,
         filters=filters,
         terms=sorted((tuple(t) for t in terms), reverse=True),
+        blocks=all_blocks(),
     )
 
 
@@ -238,10 +243,10 @@ def fill_class_choices(form, offering=None):
     form.subject_id.choices = [SelectChoice(s.id, f"{s.code} - {s.title}") for s in subjects]
     form.teacher_id.choices = [SelectChoice(t.id, t.full_name) for t in teachers]
     form.semester.choices = [SelectChoice(s, s) for s in SEMESTERS]
-    populate_student_choices(form, student=offering)  # program, year level and section
+    populate_student_choices(form, student=offering)  # program, year level and block
 
 
-CLASS_KEY_FIELDS = ("subject_id", "program_id", "year_level_id", "section_id", "school_year", "semester")
+CLASS_KEY_FIELDS = ("subject_id", "program_id", "year_level_id", "block_id", "school_year", "semester")
 
 
 def duplicate_class(form, exclude_id=None):
@@ -259,7 +264,7 @@ def add_class():
         form.school_year.data, form.semester.data = current_term()
     if form.validate_on_submit():
         if duplicate_class(form):
-            form.subject_id.errors.append("This class already exists for the same section and term.")
+            form.subject_id.errors.append("This class already exists for the same block and term.")
         else:
             offering = ClassOffering(teacher_id=form.teacher_id.data, **{n: form[n].data for n in CLASS_KEY_FIELDS})
             db.session.add(offering)
@@ -281,11 +286,11 @@ def edit_class(class_id):
     # Once students are enrolled, only the assigned staff may change
     teacher_only = bool(offering.enrollments)
     if teacher_only:
-        for name in CLASS_KEY_FIELDS:
+        for name in (*CLASS_KEY_FIELDS, "major_id"):
             del form[name]
     if form.validate_on_submit():
         if not teacher_only and duplicate_class(form, offering.id):
-            form.subject_id.errors.append("This class already exists for the same section and term.")
+            form.subject_id.errors.append("This class already exists for the same block and term.")
         else:
             offering.teacher_id = form.teacher_id.data
             if not teacher_only:
@@ -315,6 +320,14 @@ def delete_class(class_id):
     return redirect(url_for("academics.list_classes"))
 
 
+def match_names(students, text):
+    """Students whose name contains every typed word, in any order (e.g., "aquino jas")."""
+    words = text.replace(",", " ").lower().split()
+    if len("".join(words)) < 2:  # one letter would list almost everyone
+        return []
+    return [s for s in students if all(w in s.full_name.lower() for w in words)]
+
+
 def render_class(offering, entered=None, errors=None):
     user = get_current_user()
     enrollments = (
@@ -328,16 +341,21 @@ def render_class(offering, entered=None, errors=None):
     available = [] if offering.is_submitted else [
         s for s in enrollable_students().order_by(Student.last_name.asc(), Student.first_name.asc()) if s.id not in taken
     ]
-    in_section = [
+    in_block = [
         s for s in available
-        if (s.program_id, s.year_level_id, s.section_id) == (offering.program_id, offering.year_level_id, offering.section_id)
+        if (s.program_id, s.year_level_id, s.block_id) == (offering.program_id, offering.year_level_id, offering.block_id)
     ]
+    find = clean_text(request.args.get("find", ""))
+    matches = match_names(available, find)
     return render_template(
         "class_detail.html",
+        find=find,
+        matches=matches[:MAX_NAME_MATCHES],
+        more_matches=len(matches) > MAX_NAME_MATCHES,
         offering=offering,
         enrollments=enrollments,
-        available=available,
-        in_section=in_section,
+        available=available if user.role == "Admin" else [],  # staff search instead, so other students are not listed
+        in_block=in_block,
         can_grade=offering.teacher_id == user.id and user.role == "Staff" and not offering.is_submitted,
         entered=entered or {},
         errors=errors or {},
@@ -356,7 +374,7 @@ def view_class(class_id):
 @academics.route("/classes/<int:class_id>/enroll", methods=["POST"])
 @role_required("Admin", "Staff")
 def enroll_students(class_id):
-    """Enrolls one student by ID number, or everyone in the class section."""
+    """Enrolls one student by ID number, or everyone in the class block. A name shows the matching students."""
     user = get_current_user()
     offering = get_class_or_403(class_id)
     blocked = blocked_if_submitted(offering)
@@ -364,22 +382,26 @@ def enroll_students(class_id):
         return blocked
 
     query = enrollable_students()
-    if request.form.get("whole_section"):
+    if request.form.get("whole_block"):
         students = query.filter_by(
-            program_id=offering.program_id, year_level_id=offering.year_level_id, section_id=offering.section_id
+            program_id=offering.program_id, year_level_id=offering.year_level_id, block_id=offering.block_id
         ).all()
     else:
-        student_no = clean_text(request.form.get("student_no", "")).upper()
-        students = query.filter(Student.student_no == student_no).all()
+        typed = clean_text(request.form.get("student_no", ""))
+        students = query.filter(Student.student_no == typed.upper()).all()
         if not students:
-            flash(f"No active student has the ID '{student_no}'." if student_no else "Enter a Student ID.", "warning")
+            taken = ids_taking_subject(offering)
+            if match_names([s for s in query if s.id not in taken], typed):
+                return redirect(url_for("academics.view_class", class_id=offering.id, find=typed))
+            flash(f"No active student matches '{typed}', or the student is already taking this subject." if len(typed) > 1
+                  else "Type a Student ID, or at least two letters of a name.", "warning")
             return back_to_class(offering)
 
     taken = ids_taking_subject(offering)
     new = [s for s in students if s.id not in taken]
     if not new:
         flash("No one was added. The student is already taking this subject this term." if students
-              else "There are no students to enroll in this section.", "warning")
+              else "There are no students to enroll in this block.", "warning")
         return back_to_class(offering)
 
     db.session.add_all([Enrollment(class_id=offering.id, student_id=s.id) for s in new])
@@ -499,7 +521,7 @@ def export_grades(class_id):
         ])
     log_activity(user.id, "EXPORT_GRADES", f"Exported the grade sheet of {offering.name}.")
     db.session.commit()
-    filename = re.sub(r"[^A-Za-z0-9]+", "_", f"grades_{offering.subject.code}_{offering.section_label}")
+    filename = re.sub(r"[^A-Za-z0-9]+", "_", f"grades_{offering.subject.code}_{offering.block_label}")
     return Response(output.getvalue(), mimetype="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f"attachment; filename={filename}.csv"})
 

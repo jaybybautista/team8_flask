@@ -7,15 +7,15 @@
 <div class="alert alert-info">No student record is linked to your account yet.</div>
 {% else %}
 <div class="print-only">{{ system_name }}</div>
+{% if not is_student_view %}
+<a href="{{ url_for('archived_students') if student.is_archived else url_for('list_students') }}" class="back-link">{{ 'Back to archived students' if student.is_archived else 'Back to students' }}</a>
+{% endif %}
 <div class="page-head">
     <div>
-        <h1>{{ student.full_name }}</h1>
-        <p>{% if is_student_view %}My student record{% else %}Student profile{% endif %}</p>
+        <div class="title-line"><h1>{{ student.full_name }}</h1>{{ ui.status(student.status) }}</div>
+        <p>{{ student.student_no }}, {{ student.block_label }}</p>
     </div>
     <div class="page-actions">
-        {% if not is_student_view %}
-        <a href="{{ url_for('archived_students') if student.is_archived else url_for('list_students') }}" class="btn btn-plain">Back to List</a>
-        {% endif %}
         {% if is_student_view %}<a href="{{ url_for('academics.my_grades') }}" class="btn btn-brand">View My Grades</a>{% endif %}
         <button type="button" class="btn btn-plain" data-print>Print</button>
         {% if not is_student_view %}
@@ -42,39 +42,56 @@
 </div>
 {% endif %}
 
-<div class="card mb-4">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <h2>Student Information</h2>
-        {{ ui.status(student.status) }}
-    </div>
-    <div class="card-body">
-        <dl class="row g-4 details">
-            <div class="col-md-4"><dt>Student ID</dt><dd class="id-badge">{{ student.student_no }}</dd></div>
-            <div class="col-md-4"><dt>Email</dt><dd>{{ student.email }}</dd></div>
-            <div class="col-md-4"><dt>Contact Number</dt><dd>{{ student.contact_number }}</dd></div>
-            <div class="col-md-4"><dt>Program</dt><dd>{{ student.program.name }} ({{ student.program.code }})</dd></div>
-            <div class="col-md-4"><dt>Year Level</dt><dd>{{ student.year_level.label }}</dd></div>
-            <div class="col-md-4"><dt>Section</dt><dd>{{ student.section.name }}</dd></div>
-            <div class="col-12"><dt>Address</dt><dd>{{ student.address }}</dd></div>
-        </dl>
-    </div>
-</div>
+<div class="row g-4">
+    <div class="col-xl-8">
+        <div class="card">
+            <div class="card-header"><h2>Academic Details</h2></div>
+            <div class="card-body">
+                <dl class="row g-4 details">
+                    <div class="col-12"><dt>Program</dt><dd>{{ student.program.name }} ({{ student.program.code }})</dd></div>
+                    {% if student.block.major %}<div class="col-12"><dt>Major</dt><dd>{{ student.block.major.name }}</dd></div>{% endif %}
+                    <div class="col-6 col-md-4"><dt>Student ID</dt><dd>{{ student.student_no }}</dd></div>
+                    <div class="col-6 col-md-4"><dt>Year Level</dt><dd>{{ student.year_level.label }}</dd></div>
+                    <div class="col-6 col-md-4"><dt>Block</dt><dd>{{ student.block.name }}</dd></div>
+                </dl>
+            </div>
+        </div>
 
-{% if not is_student_view %}
-{% if report %}
-<h2 class="h5 mb-3">{{ 'Grades' if current_user.role == 'Admin' else 'Grades in My Classes' }}</h2>
-{{ ui.grade_report(report, show_gwa=current_user.role == 'Admin') }}
-{% endif %}
-<div class="card">
-    <div class="card-header"><h2>Record History</h2></div>
-    <div class="card-body">
-        <dl class="row g-4 details">
-            <div class="col-md-4"><dt>Encoded By</dt><dd>{{ student.creator.full_name if student.creator else 'System' }}</dd><dd class="small text-muted fw-normal">{{ student.created_at.strftime('%b %d, %Y %I:%M %p') }}</dd></div>
-            <div class="col-md-4"><dt>Last Modified By</dt><dd>{{ student.updater.full_name if student.updater else 'System' }}</dd><dd class="small text-muted fw-normal">{{ student.updated_at.strftime('%b %d, %Y %I:%M %p') }}</dd></div>
-            <div class="col-md-4"><dt>Linked Account</dt><dd>{% if student.user_account %}{{ student.user_account.username }} ({{ 'Active' if student.user_account.is_active else 'Inactive' }}){% else %}None{% endif %}</dd></div>
-        </dl>
+        {% if not is_student_view %}
+        <h2 class="group-title">{{ 'Grades' if current_user.role == 'Admin' else 'Grades in My Classes' }}</h2>
+        {% if report %}
+        {{ ui.grade_report(report, show_gwa=current_user.role == 'Admin') }}
+        {% else %}
+        <div class="card"><div class="card-body text-muted">{{ 'This student is not enrolled in any class yet.' if current_user.role == 'Admin' else 'This student is not in any of your classes.' }}</div></div>
+        {% endif %}
+        {% endif %}
+    </div>
+
+    <div class="col-xl-4">
+        <div class="card">
+            <div class="card-header"><h2>Contact Information</h2></div>
+            <div class="card-body">
+                <dl class="details details-stack">
+                    <div><dt>Email</dt><dd>{{ student.email }}</dd></div>
+                    <div><dt>Contact Number</dt><dd>{{ student.contact_number }}</dd></div>
+                    <div><dt>Address</dt><dd>{{ student.address }}</dd></div>
+                </dl>
+            </div>
+        </div>
+
+        {% if not is_student_view %}
+        <div class="card mt-4">
+            <div class="card-header"><h2>Record History</h2></div>
+            <div class="card-body">
+                <dl class="details details-stack">
+                    <div><dt>Encoded By</dt><dd>{{ student.creator.full_name if student.creator else 'System' }}</dd><dd class="detail-note">{{ student.created_at.strftime('%b %d, %Y %I:%M %p') }}</dd></div>
+                    <div><dt>Last Modified By</dt><dd>{{ student.updater.full_name if student.updater else 'System' }}</dd><dd class="detail-note">{{ student.updated_at.strftime('%b %d, %Y %I:%M %p') }}</dd></div>
+                    <div><dt>Portal Account</dt><dd>{% if student.user_account %}{{ student.user_account.username }} ({{ 'Active' if student.user_account.is_active else 'Inactive' }}){% else %}None{% endif %}</dd></div>
+                </dl>
+            </div>
+        </div>
+        {% endif %}
     </div>
 </div>
-{% endif %}
 {% endif %}
 {% endblock %}

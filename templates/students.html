@@ -5,7 +5,7 @@
 {% block content %}
 <div class="page-head">
     <div>
-        <h1>Student Records</h1>
+        <h1>{{ 'Student Records' if current_user.role == 'Admin' else 'My Students' }}</h1>
         <p>{{ pagination.total }} active record{{ '' if pagination.total == 1 else 's' }}</p>
     </div>
     <div class="page-actions">
@@ -17,7 +17,7 @@
 
 <div class="card mb-4">
     <div class="card-body">
-        <form method="GET" action="{{ url_for('list_students') }}" class="row g-3 align-items-end">
+        <form method="GET" action="{{ url_for('list_students') }}" class="row g-3 align-items-end" data-blocks="filter">
             <div class="col-12 col-lg-4">
                 <label class="form-label" for="q">Search</label>
                 <input type="search" id="q" name="q" value="{{ filters.q }}" class="form-control" placeholder="Name, ID, email, or address">
@@ -29,11 +29,25 @@
                     {% for p in programs %}<option value="{{ p.id }}" {% if filters.program_id == p.id %}selected{% endif %}>{{ p.code }}</option>{% endfor %}
                 </select>
             </div>
+            <div class="col-6 col-md-3 col-lg-2" data-major-field>
+                <label class="form-label" for="major_id">Major</label>
+                <select id="major_id" name="major_id" class="form-select">
+                    <option value="">All</option>
+                    {% for m in majors %}<option value="{{ m.id }}" data-program="{{ m.program_id }}" {% if filters.major_id == m.id %}selected{% endif %}>{{ m.name }}</option>{% endfor %}
+                </select>
+            </div>
             <div class="col-6 col-md-3 col-lg-2">
                 <label class="form-label" for="year_level_id">Year level</label>
                 <select id="year_level_id" name="year_level_id" class="form-select">
                     <option value="">All</option>
                     {% for y in years %}<option value="{{ y.id }}" {% if filters.year_level_id == y.id %}selected{% endif %}>{{ y.label }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-md-3 col-lg-2">
+                <label class="form-label" for="block_id">Block</label>
+                <select id="block_id" name="block_id" class="form-select">
+                    <option value="">All</option>
+                    {{ ui.block_options(blocks, filters.block_id) }}
                 </select>
             </div>
             <div class="col-6 col-md-3 col-lg-2">
@@ -51,15 +65,6 @@
                     {% endfor %}
                 </select>
             </div>
-            {% if current_user.role == 'Staff' %}
-            <div class="col-6 col-md-3 col-lg-2">
-                <label class="form-label" for="mine">Show</label>
-                <select id="mine" name="mine" class="form-select">
-                    <option value="">All students</option>
-                    <option value="1" {% if filters.mine %}selected{% endif %}>In my classes</option>
-                </select>
-            </div>
-            {% endif %}
             <div class="col-6 col-md-3 col-lg-2">
                 <label class="form-label" for="per_page">Rows per page</label>
                 <select id="per_page" name="per_page" class="form-select">
@@ -68,7 +73,7 @@
             </div>
             <div class="col-12 col-md page-actions">
                 <button type="submit" class="btn btn-brand">Apply Filters</button>
-                {% if filters.q or filters.program_id or filters.year_level_id or filters.status or filters.mine %}<a href="{{ url_for('list_students') }}" class="btn btn-plain">Clear Filters</a>{% endif %}
+                {% if filters.q or filters.program_id or filters.year_level_id or filters.major_id or filters.block_id or filters.status %}<a href="{{ url_for('list_students') }}" class="btn btn-plain">Clear Filters</a>{% endif %}
             </div>
         </form>
     </div>
@@ -83,7 +88,7 @@
             <option value="">Choose a change</option>
             <optgroup label="Set status">{% for st in ['Enrolled', 'Irregular', 'Graduated'] %}<option value="status:{{ st }}">Set to {{ st }}</option>{% endfor %}</optgroup>
             <optgroup label="Move to year level">{% for y in years if y.is_active %}<option value="year:{{ y.id }}">Move to {{ y.label }}</option>{% endfor %}</optgroup>
-            <optgroup label="Move to section">{% for sec in sections if sec.is_active %}<option value="section:{{ sec.id }}">Move to {{ sec.name }}</option>{% endfor %}</optgroup>
+            {% call(b) ui.block_options(blocks|selectattr('is_active')|list, prefix='block:') %}Move to {{ b.group_label }}, {{ b.name }}{% endcall %}
             <optgroup label="Records"><option value="archive">Archive</option></optgroup>
         </select>
         <button type="submit" class="btn btn-plain">Apply to Selected</button>
@@ -98,7 +103,7 @@
                     {{ ui.sort_head('Student ID', 'id_asc', 'id_desc', 'list_students', filters) }}
                     {{ ui.sort_head('Name', 'name_asc', 'name_desc', 'list_students', filters) }}
                     <th>Program</th>
-                    <th>Year and Section</th>
+                    <th>Year and Block</th>
                     <th>Status</th>
                     <th class="text-end">Actions</th>
                 </tr>
@@ -109,8 +114,8 @@
                     <td><input type="checkbox" form="bulk-form" name="student_ids" value="{{ s.id }}" class="form-check-input" aria-label="Select {{ s.full_name }}"></td>
                     <td><span class="id-badge">{{ s.student_no }}</span></td>
                     <td class="fw-medium"><a class="name-link" href="{{ url_for('view_student', student_id=s.id) }}">{{ s.formal_name }}</a></td>
-                    <td>{{ s.program.code }}</td>
-                    <td class="text-nowrap">{{ s.year_level.label }}, {{ s.section.name }}</td>
+                    <td><div>{{ s.program.code }}{% if s.block.major %}<div class="small text-muted">{{ s.block.major.name }}</div>{% endif %}</div></td>
+                    <td class="text-nowrap">{{ s.year_level.label }}, {{ s.block.name }}</td>
                     <td>{{ ui.status(s.status) }}</td>
                     <td>
                         <div class="row-actions">
@@ -124,7 +129,7 @@
                     </td>
                 </tr>
                 {% else %}
-                <tr><td colspan="7" class="text-center text-muted py-5">No student records match these filters.</td></tr>
+                <tr><td colspan="7" class="text-center text-muted py-5">{% if filters.q or filters.program_id or filters.year_level_id or filters.major_id or filters.block_id or filters.status or current_user.role == 'Admin' %}No student records match these filters.{% else %}No students are enrolled in your classes yet.{% endif %}</td></tr>
                 {% endfor %}
             </tbody>
         </table>

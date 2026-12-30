@@ -13,7 +13,7 @@
 <div class="page-head">
     <div>
         <h1>System Settings</h1>
-        <p>Manage the programs, year levels, and sections used in student records.</p>
+        <p>Manage the programs, majors, blocks, and year levels used in student records.</p>
     </div>
 </div>
 
@@ -31,16 +31,18 @@
             </div>
             <div class="table-responsive">
                 <table class="table table-hover table-stack mb-0">
-                    <thead><tr><th>Code</th><th>Name</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+                    <thead><tr><th>Code</th><th>Name</th><th>Majors</th><th>Blocks</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
                     <tbody>
                         {% for p in programs %}
                         <tr>
                             <td><span class="id-badge">{{ p.code }}</span></td>
                             <td>{{ p.name }}</td>
+                            <td>{{ p.majors|length }}</td>
+                            <td>{{ p.blocks|selectattr('is_active')|list|length }}</td>
                             <td>{{ ui.active(p.is_active) }}</td>
                             <td>
                                 <div class="row-actions">
-                                    <a href="{{ url_for('edit_program', program_id=p.id) }}" class="btn btn-plain">Edit</a>
+                                    <a href="{{ url_for('edit_program', program_id=p.id) }}" class="btn btn-plain">Majors and Blocks</a>
                                     {{ toggle(url_for('toggle_program', program_id=p.id), p.is_active, action_form.hidden_tag()) }}
                                 </div>
                             </td>
@@ -52,8 +54,8 @@
         </div>
     </div>
 
-    <div class="col-lg-6">
-        <div class="card h-100">
+    <div class="col-12">
+        <div class="card">
             <div class="card-header"><h2>Year Levels</h2></div>
             <div class="card-body">
                 <form method="POST" novalidate class="row g-3">
@@ -73,33 +75,6 @@
                             <td class="text-nowrap">{{ y.label }}</td>
                             <td>{{ ui.active(y.is_active) }}</td>
                             <td><div class="row-actions">{{ toggle(url_for('toggle_year', year_id=y.id), y.is_active, action_form.hidden_tag()) }}</div></td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-lg-6">
-        <div class="card h-100">
-            <div class="card-header"><h2>Sections</h2></div>
-            <div class="card-body">
-                <form method="POST" novalidate class="row g-3">
-                    {{ section_form.hidden_tag() }}
-                    <div class="col">{{ ui.field(section_form.name, id="section-name", placeholder="e.g., Section D") }}</div>
-                    <div class="col-auto add-button">{{ section_form.submit(class="btn btn-brand", id="add-section", value="Add") }}</div>
-                </form>
-            </div>
-            <div class="table-responsive">
-                <table class="table table-hover table-stack mb-0">
-                    <thead><tr><th>Section</th><th>Status</th><th class="text-end">Action</th></tr></thead>
-                    <tbody>
-                        {% for sec in sections %}
-                        <tr>
-                            <td>{{ sec.name }}</td>
-                            <td>{{ ui.active(sec.is_active) }}</td>
-                            <td><div class="row-actions">{{ toggle(url_for('toggle_section', section_id=sec.id), sec.is_active, action_form.hidden_tag()) }}</div></td>
                         </tr>
                         {% endfor %}
                     </tbody>

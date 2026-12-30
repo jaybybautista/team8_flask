@@ -23,14 +23,21 @@
                 <label class="form-label" for="q">Search</label>
                 <input type="search" id="q" name="q" value="{{ filters.q }}" class="form-control" placeholder="Subject or assigned staff">
             </div>
-            <div class="col-md-6 col-lg-3">
+            <div class="col-md-4 col-lg-3">
                 <label class="form-label" for="term">Term</label>
                 <select id="term" name="term" class="form-select">
                     <option value="">All</option>
                     {% for year, semester in terms %}{% set value = year ~ '|' ~ semester %}<option value="{{ value }}" {% if filters.term == value %}selected{% endif %}>{{ semester }}, {{ year }}</option>{% endfor %}
                 </select>
             </div>
-            <div class="col-md-6 col-lg-2">
+            <div class="col-md-4 col-lg-2">
+                <label class="form-label" for="block_id">Block</label>
+                <select id="block_id" name="block_id" class="form-select">
+                    <option value="">All</option>
+                    {{ ui.block_options(blocks, filters.block_id) }}
+                </select>
+            </div>
+            <div class="col-md-4 col-lg-2">
                 <label class="form-label" for="state">Grades</label>
                 <select id="state" name="state" class="form-select">
                     {% for value, text in [('', 'All'), ('open', 'Grading open'), ('submitted', 'Submitted')] %}<option value="{{ value }}" {% if filters.state == value %}selected{% endif %}>{{ text }}</option>{% endfor %}
@@ -38,7 +45,7 @@
             </div>
             <div class="col-lg-auto page-actions">
                 <button type="submit" class="btn btn-brand">Apply</button>
-                {% if filters.q or filters.term or filters.state %}<a href="{{ url_for('academics.list_classes') }}" class="btn btn-plain">Clear</a>{% endif %}
+                {% if filters.q or filters.term or filters.block_id or filters.state %}<a href="{{ url_for('academics.list_classes') }}" class="btn btn-plain">Clear</a>{% endif %}
             </div>
         </form>
     </div>
@@ -47,12 +54,12 @@
 <div class="card">
     <div class="table-responsive">
         <table class="table table-hover table-stack mb-0">
-            <thead><tr><th>Subject</th><th>Section</th><th>Term</th><th>Staff</th><th>Graded</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+            <thead><tr><th>Subject</th><th>Block</th><th>Term</th><th>Staff</th><th>Graded</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
             <tbody>
                 {% for c in classes %}
                 <tr>
                     <td><div><a class="id-badge" href="{{ url_for('academics.view_class', class_id=c.id) }}">{{ c.subject.code }}</a><div class="small text-muted">{{ c.subject.title }}</div></div></td>
-                    <td>{{ c.section_label }}</td>
+                    <td><div>{{ c.block.name }}<div class="small text-muted">{{ c.program.code }} {{ c.year_level.label }}{% if c.block.major %}, {{ c.block.major.name }}{% endif %}</div></div></td>
                     <td>{{ c.term }}</td>
                     <td>{{ c.teacher.full_name }}</td>
                     <td>{{ c.graded_count }} of {{ c.enrollments|length }}</td>
@@ -60,7 +67,7 @@
                     <td><div class="row-actions"><a href="{{ url_for('academics.view_class', class_id=c.id) }}" class="btn btn-plain">Open</a></div></td>
                 </tr>
                 {% else %}
-                <tr><td colspan="7" class="text-center text-muted py-5">{% if filters.q or filters.term or filters.state %}No classes match these filters.{% elif current_user.role == 'Admin' %}No classes yet. Add a class to start enrolling students.{% else %}No classes are assigned to you yet. An admin assigns classes.{% endif %}</td></tr>
+                <tr><td colspan="7" class="text-center text-muted py-5">{% if filters.q or filters.term or filters.block_id or filters.state %}No classes match these filters.{% elif current_user.role == 'Admin' %}No classes yet. Add a class to start enrolling students.{% else %}No classes are assigned to you yet. An admin assigns classes.{% endif %}</td></tr>
                 {% endfor %}
             </tbody>
         </table>

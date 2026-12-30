@@ -10,8 +10,8 @@
 
 <form method="POST" action="{{ url_for('login') }}" novalidate>
     {{ form.hidden_tag() }}
-    <div class="mb-3">{{ ui.field(form.username, placeholder="e.g., admin or 2026-0001", autocomplete="username") }}</div>
-    <div class="mb-4">{{ ui.field(form.password, placeholder="Enter your password", autocomplete="current-password") }}</div>
+    <div class="mb-3">{{ ui.field(form.username, mark=False, placeholder="e.g., admin or 2026-0001", autocomplete="username") }}</div>
+    <div class="mb-4">{{ ui.field(form.password, mark=False, placeholder="Enter your password", autocomplete="current-password") }}</div>
     {{ form.submit(class="btn btn-brand w-100") }}
 </form>
 

@@ -7,7 +7,7 @@
 <div class="page-head">
     <div>
         <h1>{{ offering.subject.code }}: {{ offering.subject.title }}</h1>
-        <p>{{ offering.section_label }}. {{ offering.term }}. {{ offering.teacher.full_name }}.</p>
+        <p>{{ offering.block_label }}. {{ offering.term }}. {{ offering.teacher.full_name }}.</p>
     </div>
     <div class="page-actions">
         <a href="{{ url_for('academics.list_classes') }}" class="btn btn-plain">Back to Classes</a>
@@ -42,24 +42,52 @@
         <form method="POST" action="{{ url_for('academics.enroll_students', class_id=offering.id) }}" class="enroll-form">
             {{ action_form.hidden_tag() }}
             <div>
-                <label class="form-label" for="student_no">Student ID</label>
-                <input type="text" id="student_no" name="student_no" class="form-control" list="available-students" placeholder="Type an ID or name" autocomplete="off" required>
+                <label class="form-label" for="student_no">Student ID or Name{{ ui.star() }}</label>
+                <input type="text" id="student_no" name="student_no" class="form-control" list="available-students" value="{{ find }}" placeholder="Type an ID or name" autocomplete="off" required>
                 <datalist id="available-students">
                     {% for s in available %}<option value="{{ s.student_no }}">{{ s.formal_name }}</option>{% endfor %}
                 </datalist>
             </div>
             <button type="submit" class="btn btn-brand">Enroll</button>
         </form>
-        {% if in_section %}
-        <form method="POST" action="{{ url_for('academics.enroll_students', class_id=offering.id) }}" data-confirm="Enroll {{ in_section|length }} student{{ '' if in_section|length == 1 else 's' }} from {{ offering.section_label }}?" data-confirm-button="Enroll">
+        {% if in_block %}
+        <form method="POST" action="{{ url_for('academics.enroll_students', class_id=offering.id) }}" data-confirm="Enroll {{ in_block|length }} student{{ '' if in_block|length == 1 else 's' }} from {{ offering.block_label }}?" data-confirm-button="Enroll">
             {{ action_form.hidden_tag() }}
-            <input type="hidden" name="whole_section" value="1">
-            <button type="submit" class="btn btn-plain">Enroll Whole Section ({{ in_section|length }})</button>
+            <input type="hidden" name="whole_block" value="1">
+            <button type="submit" class="btn btn-plain">Enroll Whole Block ({{ in_block|length }})</button>
         </form>
         {% else %}
-        <span class="text-muted small pb-2">Everyone in {{ offering.section_label }} is already enrolled.</span>
+        <span class="text-muted small pb-2">Everyone in {{ offering.block_label }} is already enrolled.</span>
         {% endif %}
     </div>
+    {% if matches %}
+    <div class="table-responsive">
+        <table class="table table-stack mb-0">
+            <thead><tr><th>Student ID</th><th>Name</th><th>Program and Block</th><th class="text-end">Actions</th></tr></thead>
+            <tbody>
+                {% for s in matches %}
+                <tr>
+                    <td class="id-badge">{{ s.student_no }}</td>
+                    <td class="fw-medium">{{ s.formal_name }}</td>
+                    <td>{{ s.block_label }}</td>
+                    <td>
+                        <div class="row-actions">
+                            <form method="POST" action="{{ url_for('academics.enroll_students', class_id=offering.id) }}">
+                                {{ action_form.hidden_tag() }}
+                                <input type="hidden" name="student_no" value="{{ s.student_no }}">
+                                <button type="submit" class="btn btn-brand" aria-label="Enroll {{ s.full_name }}">Enroll</button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if more_matches %}<div class="card-body small text-muted">Only the first {{ matches|length }} matches are shown. Type more of the name to narrow the list.</div>{% endif %}
+    {% elif find %}
+    <div class="card-body pt-0 small text-muted">No student who can be enrolled matches "{{ find }}".</div>
+    {% endif %}
 </div>
 {% endif %}
 

@@ -8,10 +8,12 @@ Usage:
 
 from datetime import datetime, timedelta
 import pymysql
+from sqlalchemy import inspect, text
 
 from app import DEFAULT_STUDENT_PASSWORD_PREFIX, MYSQL_DB, MYSQL_HOST, MYSQL_PASSWORD, MYSQL_PORT, MYSQL_USER, app
 from academics import current_term
-from models import ActivityLog, ClassOffering, Enrollment, Program, Section, Student, Subject, User, YearLevel, db
+from helpers import set_block_count
+from models import ActivityLog, ClassOffering, Enrollment, Block, Major, Program, Student, Subject, User, YearLevel, db
 
 
 def setup_mysql_database():
@@ -28,10 +30,54 @@ def setup_mysql_database():
         conn.close()
 
 
+def upgrade_blocks():
+    """
+    Older databases had one list of blocks shared by every program. This gives each program its
+    own copy and moves its students and classes to that copy. It does nothing on newer databases.
+    """
+    if db.engine.dialect.name != "mysql":
+        return
+    columns = {c["name"]: c for c in inspect(db.engine).get_columns("sections")}
+    with db.engine.begin() as conn:
+        if "program_id" not in columns:
+            conn.execute(text("ALTER TABLE sections ADD COLUMN program_id INT NULL"))
+        if "major_id" not in columns:
+            conn.execute(text("ALTER TABLE sections ADD COLUMN major_id INT NULL"))
+        for index in inspect(conn).get_indexes("sections"):
+            if index["unique"] and index["column_names"] == ["name"]:
+                conn.execute(text(f"ALTER TABLE sections DROP INDEX `{index['name']}`"))
+
+    with db.engine.begin() as conn:
+        shared = conn.execute(text("SELECT id, name, is_active FROM sections WHERE program_id IS NULL ORDER BY name")).all()
+        program_ids = conn.execute(text("SELECT id FROM programs ORDER BY id")).scalars().all()
+        for program_id in program_ids:
+            for old_id, name, is_active in shared:
+                new_id = conn.execute(
+                    text("INSERT INTO sections (name, is_active, program_id) VALUES (:n, :a, :p)"),
+                    {"n": name, "a": is_active, "p": program_id},
+                ).lastrowid
+                for table in ("students", "classes"):
+                    conn.execute(
+                        text(f"UPDATE {table} SET section_id = :new WHERE section_id = :old AND program_id = :p"),
+                        {"new": new_id, "old": old_id, "p": program_id},
+                    )
+        conn.execute(text("DELETE FROM sections WHERE program_id IS NULL"))
+
+    with db.engine.begin() as conn:
+        linked = {fk["constrained_columns"][0] for fk in inspect(conn).get_foreign_keys("sections")}
+        if "program_id" not in linked:
+            conn.execute(text("ALTER TABLE sections MODIFY program_id INT NOT NULL"))
+            conn.execute(text("ALTER TABLE sections ADD FOREIGN KEY (program_id) REFERENCES programs (id)"))
+        if "major_id" not in linked:
+            conn.execute(text("ALTER TABLE sections ADD FOREIGN KEY (major_id) REFERENCES majors (id)"))
+
+
 def seed_all():
     setup_mysql_database()
     with app.app_context():
         db.create_all()
+        upgrade_blocks()
+        is_new = Program.query.count() == 0
 
         # 1. Programs
         programs = {}
@@ -57,15 +103,28 @@ def seed_all():
                 db.session.flush()
             years[num] = yl
 
-        # 3. Sections
-        sections = {}
-        for name in ["Section A", "Section B", "Section C"]:
-            sec = Section.query.filter_by(name=name).first()
-            if not sec:
-                sec = Section(name=name, is_active=True)
-                db.session.add(sec)
+        # 3. Blocks. Each program has its own number of blocks, and some have majors with their own blocks.
+        # Older copies of the database used names like "Section A"
+        for old in Block.query.filter(Block.name.like("Section %")).all():
+            new_name = old.name.replace("Section ", "Block ", 1)
+            if not Block.query.filter_by(name=new_name, program_id=old.program_id, major_id=old.major_id).first():
+                old.name = new_name
+        db.session.flush()
+
+        for code, count in [("BSIT", 3), ("BSCS", 2), ("BSIS", 3)]:
+            if not Block.query.filter_by(program_id=programs[code].id).first():
+                set_block_count(programs[code], None, count)
+        if is_new:
+            for name, count in [("Web Development", 2), ("Network Administration", 1)]:
+                major = Major(program_id=programs["BSIT"].id, name=name)
+                db.session.add(major)
                 db.session.flush()
-            sections[name] = sec
+                set_block_count(programs["BSIT"], major, count)
+        db.session.flush()
+
+        def block_of(code, name):
+            blocks = Block.query.filter_by(program_id=programs[code].id).order_by(Block.major_id, Block.name)
+            return blocks.filter_by(name=name).first() or blocks.first()
 
         # 4. Admin & Staff Accounts
         staff = {}
@@ -84,14 +143,14 @@ def seed_all():
 
         # 5. Small Sample Student Dataset (8 students)
         sample_students = [
-            ("2026-0001", "Mark", "Villanueva", "mark.villanueva@school.edu", "09171234001", "123 Rizal St., Sample City", "BSIT", 4, "Section A", "Enrolled"),
-            ("2026-0002", "Angela", "Bautista", "angela.bautista@school.edu", "09171234002", "45 Mabini Ave., Sample City", "BSIT", 3, "Section A", "Enrolled"),
-            ("2026-0003", "Christian", "Fernandez", "christian.fernandez@school.edu", "09171234003", "78 Bonifacio St., Sample Town", "BSIT", 2, "Section B", "Irregular"),
-            ("2026-0004", "Jasmine", "Aquino", "jasmine.aquino@school.edu", "09171234004", "14 Luna Rd., Sample City", "BSCS", 4, "Section A", "Enrolled"),
-            ("2026-0005", "Kevin", "Navarro", "kevin.navarro@school.edu", "09171234005", "90 Del Pilar St., Sample Town", "BSCS", 1, "Section B", "Enrolled"),
-            ("2026-0006", "Princess", "Soriano", "princess.soriano@school.edu", "09171234006", "22 Burgos St., Sample City", "BSIS", 3, "Section C", "Enrolled"),
-            ("2026-0007", "Gabriel", "Dela Cruz", "gabriel.delacruz@school.edu", "09171234007", "56 Quezon Blvd., Sample City", "BSIS", 4, "Section A", "Graduated"),
-            ("2026-0008", "Hannah", "Quinto", "hannah.quinto@school.edu", "09171234008", "8 Aguinaldo St., Sample Town", "BSIT", 2, "Section C", "Archived"),
+            ("2026-0001", "Mark", "Villanueva", "mark.villanueva@school.edu", "09171234001", "123 Rizal St., Sample City", "BSIT", 4, "Block A", "Enrolled"),
+            ("2026-0002", "Angela", "Bautista", "angela.bautista@school.edu", "09171234002", "45 Mabini Ave., Sample City", "BSIT", 3, "Block A", "Enrolled"),
+            ("2026-0003", "Christian", "Fernandez", "christian.fernandez@school.edu", "09171234003", "78 Bonifacio St., Sample Town", "BSIT", 2, "Block B", "Irregular"),
+            ("2026-0004", "Jasmine", "Aquino", "jasmine.aquino@school.edu", "09171234004", "14 Luna Rd., Sample City", "BSCS", 4, "Block A", "Enrolled"),
+            ("2026-0005", "Kevin", "Navarro", "kevin.navarro@school.edu", "09171234005", "90 Del Pilar St., Sample Town", "BSCS", 1, "Block B", "Enrolled"),
+            ("2026-0006", "Princess", "Soriano", "princess.soriano@school.edu", "09171234006", "22 Burgos St., Sample City", "BSIS", 3, "Block C", "Enrolled"),
+            ("2026-0007", "Gabriel", "Dela Cruz", "gabriel.delacruz@school.edu", "09171234007", "56 Quezon Blvd., Sample City", "BSIS", 4, "Block A", "Graduated"),
+            ("2026-0008", "Hannah", "Quinto", "hannah.quinto@school.edu", "09171234008", "8 Aguinaldo St., Sample Town", "BSIT", 2, "Block C", "Archived"),
         ]
 
         now = datetime.now()
@@ -116,7 +175,7 @@ def seed_all():
                 address=addr,
                 program_id=programs[pcode].id,
                 year_level_id=years[ynum].id,
-                section_id=sections[sname].id,
+                block_id=block_of(pcode, sname).id,
                 status=status,
                 previous_status="Enrolled" if is_archived else None,
                 is_archived=is_archived,
@@ -163,7 +222,7 @@ def seed_all():
             ]:
                 offering = ClassOffering(
                     subject_id=subjects[code].id, program_id=programs["BSIT"].id, year_level_id=years[year].id,
-                    section_id=sections["Section A"].id, teacher_id=staff[teacher].id, school_year=school_year,
+                    block_id=block_of("BSIT", "Block A").id, teacher_id=staff[teacher].id, school_year=school_year,
                     semester=semester, submitted_at=now if submitted else None,
                 )
                 db.session.add(offering)
@@ -174,7 +233,7 @@ def seed_all():
 
         db.session.commit()
         print(f"=== Seed Complete ({MYSQL_DB}) ===")
-        print(f"Programs: {Program.query.count()} | Year Levels: {YearLevel.query.count()} | Sections: {Section.query.count()}")
+        print(f"Programs: {Program.query.count()} | Year Levels: {YearLevel.query.count()} | Majors: {Major.query.count()} | Blocks: {Block.query.count()}")
         print(f"Users: {User.query.count()} | Students: {Student.query.count()} (newly added: {added}) | Logs: {ActivityLog.query.count()}")
         print(f"Subjects: {Subject.query.count()} | Classes: {ClassOffering.query.count()} | Enrollments: {Enrollment.query.count()}")
         print("\nDemo Accounts:")

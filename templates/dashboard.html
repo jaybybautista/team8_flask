@@ -37,7 +37,7 @@
                 <div class="col-6 col-md-3"><dt>Student ID</dt><dd class="id-badge">{{ student.student_no }}</dd></div>
                 <div class="col-6 col-md-3"><dt>Program</dt><dd>{{ student.program.code }}</dd></div>
                 <div class="col-6 col-md-3"><dt>Year Level</dt><dd>{{ student.year_level.label }}</dd></div>
-                <div class="col-6 col-md-3"><dt>Section</dt><dd>{{ student.section.name }}</dd></div>
+                <div class="col-6 col-md-3"><dt>Block</dt><dd>{{ student.block.label }}</dd></div>
             </dl>
             <div class="mt-4 page-actions">
                 <a href="{{ url_for('academics.my_grades') }}" class="btn btn-brand">View My Grades</a>
@@ -51,10 +51,10 @@
     {% endif %}
 {% else %}
     <div class="row g-3 mb-4">
-        {{ stat('Enrolled Students', total_enrolled) }}
+        {{ stat('Enrolled Students' if current_user.role == 'Admin' else 'My Students', total_enrolled) }}
         {{ stat('Active Programs', total_programs) }}
         {{ stat('Graduated / Archived', total_archived) }}
-        {{ stat('Registered Users', total_users) }}
+        {{ stat('Registered Users', total_users) if current_user.role == 'Admin' else stat('My Classes', total_classes) }}
     </div>
 
     {% if open_classes %}
@@ -65,12 +65,12 @@
         </div>
         <div class="table-responsive">
             <table class="table table-hover table-stack mb-0">
-                <thead><tr><th>Subject</th><th>Section</th><th>Staff</th><th>Graded</th><th class="text-end">Actions</th></tr></thead>
+                <thead><tr><th>Subject</th><th>Block</th><th>Staff</th><th>Graded</th><th class="text-end">Actions</th></tr></thead>
                 <tbody>
                     {% for c in open_classes %}
                     <tr>
                         <td><span><span class="id-badge">{{ c.subject.code }}</span> {{ c.subject.title }}</span></td>
-                        <td>{{ c.section_label }}</td>
+                        <td><div>{{ c.block.name }}<div class="small text-muted">{{ c.program.code }} {{ c.year_level.label }}{% if c.block.major %}, {{ c.block.major.name }}{% endif %}</div></div></td>
                         <td>{{ c.teacher.full_name }}</td>
                         <td>{{ c.graded_count }} of {{ c.enrollments|length }}</td>
                         <td><div class="row-actions"><a href="{{ url_for('academics.view_class', class_id=c.id) }}" class="btn btn-plain">{{ 'Open' if current_user.role == 'Admin' else 'Enter Grades' }}</a></div></td>
@@ -85,7 +85,7 @@
     <div class="row g-4 mb-4">
         <div class="col-lg-5">
             <div class="card h-100">
-                <div class="card-header"><h2>Students per Program</h2></div>
+                <div class="card-header"><h2>{{ 'Students per Program' if current_user.role == 'Admin' else 'My Students per Program' }}</h2></div>
                 {% set largest = program_stats|map(attribute=3)|max|default(0) %}
                 <ul class="list-group list-group-flush">
                     {% for program_id, code, name, count in program_stats %}
@@ -106,7 +106,7 @@
         <div class="col-lg-7">
             <div class="card h-100">
                 <div class="card-header d-flex justify-content-between align-items-center">
-                    <h2>Recent Activity</h2>
+                    <h2>{{ 'Recent Activity' if current_user.role == 'Admin' else 'My Recent Activity' }}</h2>
                     {% if current_user.role == 'Admin' %}
                     <a href="{{ url_for('activity_logs') }}" class="small">View all</a>
                     {% endif %}

@@ -115,6 +115,49 @@
         refresh();
     }
 
+    // Show only the majors of the chosen program, and only the blocks of the chosen program and major
+    document.querySelectorAll("form[data-blocks]").forEach(function (form) {
+        const program = form.elements.program_id;
+        const major = form.elements.major_id;
+        const block = form.elements.block_id;
+        if (!program || !major || !block) return;
+        const isForm = form.dataset.blocks === "form";
+        const majorField = major.closest("[data-major-field]");
+        const allMajors = Array.from(major.children);
+        const allBlocks = Array.from(block.children);
+
+        const fill = function (select, nodes, matches) {
+            const chosen = select.value;
+            const kept = nodes.map(function (node) { return node.cloneNode(true); }).filter(function (node) {
+                if (node.tagName === "OPTION") return !node.dataset.program || matches(node);
+                Array.from(node.children).forEach(function (option) { if (!matches(option)) option.remove(); });
+                return node.children.length > 0;
+            });
+            select.replaceChildren.apply(select, kept);
+            select.value = chosen;
+            if (select.selectedIndex < 0) select.selectedIndex = 0;
+        };
+        const refresh = function () {
+            const inProgram = function (option) {
+                return isForm || program.value ? option.dataset.program === program.value : true;
+            };
+            fill(major, allMajors, inProgram);
+            majorField.hidden = major.options.length === 1;
+            fill(block, allBlocks, function (option) {
+                return inProgram(option) && (isForm || major.value ? option.dataset.major === major.value : true);
+            });
+            if (isForm) {
+                const hasBlocks = block.options.length > 1;
+                block.options[0].textContent = hasBlocks || program.value === "0" ? "Select block"
+                    : majorField.hidden ? "None yet" : "Pick a major";
+            }
+        };
+        program.addEventListener("change", refresh);
+        major.addEventListener("change", refresh);
+        window.addEventListener("pageshow", refresh);
+        refresh();
+    });
+
     // Warn before leaving a page with unsaved grades
     document.querySelectorAll("form[data-warn-unsaved]").forEach(function (form) {
         let changed = Boolean(document.querySelector(".is-invalid"));

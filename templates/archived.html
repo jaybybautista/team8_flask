@@ -18,9 +18,16 @@
                 <label class="form-label" for="q">Search</label>
                 <input type="search" id="q" name="q" value="{{ filters.q }}" class="form-control" placeholder="Name, ID, email, or address">
             </div>
+            <div class="col-md-3">
+                <label class="form-label" for="block_id">Block</label>
+                <select id="block_id" name="block_id" class="form-select">
+                    <option value="">All</option>
+                    {{ ui.block_options(blocks, filters.block_id) }}
+                </select>
+            </div>
             <div class="col-md-auto page-actions">
-                <button type="submit" class="btn btn-brand">Search</button>
-                {% if filters.q %}<a href="{{ url_for('archived_students') }}" class="btn btn-plain">Clear</a>{% endif %}
+                <button type="submit" class="btn btn-brand">Apply</button>
+                {% if filters.q or filters.block_id %}<a href="{{ url_for('archived_students') }}" class="btn btn-plain">Clear</a>{% endif %}
             </div>
         </form>
     </div>
@@ -34,6 +41,7 @@
                     <th>Student ID</th>
                     <th>Name</th>
                     <th>Program</th>
+                    <th>Year and Block</th>
                     <th>Previous Status</th>
                     <th>Archived By</th>
                     <th class="text-end">Actions</th>
@@ -44,7 +52,8 @@
                 <tr>
                     <td><span class="id-badge">{{ s.student_no }}</span></td>
                     <td class="fw-medium"><a class="name-link" href="{{ url_for('view_student', student_id=s.id) }}">{{ s.formal_name }}</a></td>
-                    <td>{{ s.program.code }}</td>
+                    <td><div>{{ s.program.code }}{% if s.block.major %}<div class="small text-muted">{{ s.block.major.name }}</div>{% endif %}</div></td>
+                    <td class="text-nowrap">{{ s.year_level.label }}, {{ s.block.name }}</td>
                     <td>{{ ui.status(s.previous_status or 'Enrolled') }}</td>
                     <td>{{ s.archiver.full_name if s.archiver else 'System' }}</td>
                     <td>
@@ -62,7 +71,7 @@
                     </td>
                 </tr>
                 {% else %}
-                <tr><td colspan="6" class="text-center text-muted py-5">{{ 'No archived records match this search.' if filters.q else 'No archived records.' }}</td></tr>
+                <tr><td colspan="7" class="text-center text-muted py-5">{{ 'No archived records match these filters.' if filters.q or filters.block_id else 'No archived records.' }}</td></tr>
                 {% endfor %}
             </tbody>
         </table>

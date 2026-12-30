@@ -7,7 +7,7 @@
 <div class="page-head">
     <div>
         <h1>My Grades</h1>
-        {% if student %}<p>{{ student.full_name }}, {{ student.student_no }}. {{ student.program.code }} {{ student.year_level.label }}, {{ student.section.name }}.</p>{% endif %}
+        {% if student %}<p>{{ student.full_name }}, {{ student.student_no }}. {{ student.block_label }}.</p>{% endif %}
     </div>
     {% if report %}<div class="page-actions"><button type="button" class="btn btn-plain" data-print>Print</button></div>{% endif %}
 </div>

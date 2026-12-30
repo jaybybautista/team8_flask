@@ -1,7 +1,8 @@
 {# Shared UI pieces. Usage: {% import '_macros.html' as ui %} #}
 
-{% macro field(f, css="form-control", help=None) %}
-<label class="form-label" for="{{ kwargs.get('id', f.id) }}">{{ f.label.text }}</label>
+{# Required fields get an asterisk. Pass mark=True or mark=False to override. #}
+{% macro field(f, css="form-control", help=None, mark=None) %}
+<label class="form-label" for="{{ kwargs.get('id', f.id) }}">{{ f.label.text }}{% if (f.flags.required if mark is none else mark) %}{{ star() }}{% endif %}</label>
 {% set fid = kwargs.get('id', f.id) %}
 {% if f.errors or help %}{% set _ = kwargs.update({'aria-describedby': fid ~ '-note'}) %}{% endif %}
 {% if f.errors %}{% set _ = kwargs.update({'aria-invalid': 'true'}) %}{% endif %}
@@ -13,6 +14,13 @@
 </div>
 {% endif %}
 {% endmacro %}
+
+{# Block choices grouped by program and major. app.js narrows them when a program or major is chosen. #}
+{% macro block_options(blocks, selected=None, prefix="") %}
+{% for group in blocks|groupby('group_label') %}<optgroup label="{{ group.grouper }}">{% for b in group.list %}<option value="{{ prefix }}{{ b.id }}" data-program="{{ b.program_id }}" data-major="{{ b.major_id or 0 }}" {% if selected == b.id %}selected{% endif %}>{{ caller(b) if caller else b.name }}</option>{% endfor %}</optgroup>{% endfor %}
+{% endmacro %}
+
+{% macro star() %} <span class="required-mark" aria-hidden="true">*</span>{% endmacro %}
 
 {% macro status(value) %}
 <span class="tag {% if value == 'Enrolled' %}tag-green{% elif value == 'Irregular' %}tag-amber{% elif value == 'Graduated' %}tag-blue{% endif %}">{{ value }}</span>
@@ -33,7 +41,7 @@
 {# One card per term. Only submitted grades are shown. #}
 {% macro grade_report(report, show_gwa=True) %}
 {% for term in report %}
-<div class="card mb-4">
+<div class="card{{ '' if loop.last else ' mb-4' }}">
     <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
         <h2>{{ term.label }}</h2>
         {% if show_gwa and term.gwa is not none %}
@@ -41,7 +49,7 @@
         {% endif %}
     </div>
     <div class="table-responsive">
-        <table class="table table-stack mb-0">
+        <table class="table table-stack grade-table mb-0">
             <thead><tr><th>Code</th><th>Subject</th><th>Units</th><th>Instructor</th><th>Grade</th><th>Remarks</th></tr></thead>
             <tbody>
                 {% for e in term.rows %}
@@ -56,7 +64,7 @@
                     <td>{{ remarks(e.remarks) }}</td>
                     {% else %}
                     <td>-</td>
-                    <td class="text-muted">Not yet posted</td>
+                    <td class="text-muted text-nowrap">Not yet posted</td>
                     {% endif %}
                 </tr>
                 {% endfor %}
