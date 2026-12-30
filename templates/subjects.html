@@ -1,0 +1,49 @@
+{% extends 'base.html' %}
+{% import '_macros.html' as ui %}
+{% block title %}Subjects | {{ system_name }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div><h1>Subjects</h1><p>{{ subjects|length }} subject{{ '' if subjects|length == 1 else 's' }}</p></div>
+    <a href="{{ url_for('academics.list_classes') }}" class="btn btn-plain">Back to Classes</a>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2>Add a Subject</h2></div>
+    <div class="card-body">
+        <form method="POST" novalidate class="row g-3">
+            {{ form.hidden_tag() }}
+            <div class="col-md-3">{{ ui.field(form.code, placeholder="e.g., IT 401") }}</div>
+            <div class="col-md">{{ ui.field(form.title, placeholder="Full subject title") }}</div>
+            <div class="col-md-2">{{ ui.field(form.units, placeholder="3") }}</div>
+            <div class="col-md-auto add-button">{{ form.submit(class="btn btn-brand", value="Add Subject") }}</div>
+        </form>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover table-stack mb-0">
+            <thead><tr><th>Code</th><th>Title</th><th>Units</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
+            <tbody>
+                {% for s in subjects %}
+                <tr>
+                    <td><span class="id-badge">{{ s.code }}</span></td>
+                    <td>{{ s.title }}</td>
+                    <td>{{ s.units }}</td>
+                    <td>{{ ui.active(s.is_active) }}</td>
+                    <td>
+                        <div class="row-actions">
+                            <a href="{{ url_for('academics.edit_subject', subject_id=s.id) }}" class="btn btn-plain">Edit</a>
+                            <form method="POST" action="{{ url_for('academics.toggle_subject', subject_id=s.id) }}">
+                                {{ action_form.hidden_tag() }}
+                                <button type="submit" class="btn {{ 'btn-plain-danger' if s.is_active else 'btn-plain' }}">{{ 'Deactivate' if s.is_active else 'Activate' }}</button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="5" class="text-center text-muted py-5">No subjects yet.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

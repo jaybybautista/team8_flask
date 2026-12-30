@@ -1,51 +1,26 @@
 {% extends 'base.html' %}
+{% import '_macros.html' as ui %}
 {% block title %}{{ title }} | {{ system_name }}{% endblock %}
 
 {% block content %}
 <div class="row justify-content-center">
-    <div class="col-md-7">
-        <h2 class="h4 fw-bold mb-3">{{ title }}</h2>
+    <div class="col-md-10 col-lg-8">
+        <div class="page-head"><div><h1>{{ title|replace(' — ', ': ') }}</h1><p>Fields marked{{ ui.star() }} are required.</p></div></div>
         <div class="card">
             <div class="card-body p-4">
                 <form method="POST" novalidate>
                     {{ form.hidden_tag() }}
-                    <div class="row g-3 mb-3">
-                        <div class="col-md-6">
-                            {{ form.username.label(class="form-label small fw-semibold") }}
-                            {{ form.username(class="form-control") }}
-                            {% for e in form.username.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
-                        </div>
-                        <div class="col-md-6">
-                            {{ form.role.label(class="form-label small fw-semibold") }}
-                            {{ form.role(class="form-select") }}
-                            {% for e in form.role.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
-                        </div>
+                    <div class="row g-3">
+                        <div class="col-md-6">{{ ui.field(form.username) }}</div>
+                        <div class="col-md-6">{{ ui.field(form.role, css="form-select") }}</div>
+                        <div class="col-md-6">{{ ui.field(form.full_name) }}</div>
+                        <div class="col-md-6">{{ ui.field(form.email) }}</div>
+                        <div class="col-md-6">{{ ui.field(form.password, mark=not is_edit, help="Leave blank to keep the current password." if is_edit else "At least 8 characters with uppercase, lowercase, and a number.", autocomplete="new-password") }}</div>
+                        <div class="col-md-6">{{ ui.field(form.confirm_password, mark=not is_edit, autocomplete="new-password") }}</div>
                     </div>
-                    <div class="mb-3">
-                        {{ form.full_name.label(class="form-label small fw-semibold") }}
-                        {{ form.full_name(class="form-control") }}
-                        {% for e in form.full_name.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
-                    </div>
-                    <div class="mb-3">
-                        {{ form.email.label(class="form-label small fw-semibold") }}
-                        {{ form.email(class="form-control") }}
-                        {% for e in form.email.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
-                    </div>
-                    <div class="row g-3 mb-4">
-                        <div class="col-md-6">
-                            {{ form.password.label(class="form-label small fw-semibold") }}
-                            {{ form.password(class="form-control", placeholder="Leave blank to keep current" if is_edit else "Min 8 chars (A-z, 0-9)") }}
-                            {% for e in form.password.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
-                        </div>
-                        <div class="col-md-6">
-                            {{ form.confirm_password.label(class="form-label small fw-semibold") }}
-                            {{ form.confirm_password(class="form-control") }}
-                            {% for e in form.confirm_password.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
-                        </div>
-                    </div>
-                    <div class="d-flex gap-2">
+                    <div class="mt-4 page-actions">
                         {{ form.submit(class="btn btn-brand") }}
-                        <a href="{{ url_for('list_users') }}" class="btn btn-outline-secondary">Cancel</a>
+                        <a href="{{ url_for('list_users') }}" class="btn btn-plain">Cancel</a>
                     </div>
                 </form>
             </div>

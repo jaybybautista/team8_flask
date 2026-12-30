@@ -1,50 +1,26 @@
 {% extends 'base.html' %}
+{% import '_macros.html' as ui %}
 {% block title %}Login | {{ system_name }}{% endblock %}
 
 {% block guest_content %}
-<div class="login-wrapper">
-    <div class="card shadow-lg p-4 p-md-5" style="max-width: 440px; width: 100%;">
-        <div class="text-center mb-4">
-            <h1 class="h4 fw-bold mb-1" style="color: var(--brand-color);">{{ system_name }}</h1>
-            <p class="text-muted small mb-0">Sign in with your username, Student ID, or email</p>
-        </div>
+<h1 class="mb-1">Sign in</h1>
+<p class="text-muted mb-4">Use your username, Student ID, or email.</p>
 
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                {% for category, message in messages %}
-                <div class="alert alert-{{ category }} alert-dismissible fade show py-2 small" role="alert">
-                    {{ message }}
-                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                </div>
-                {% endfor %}
-            {% endif %}
-        {% endwith %}
+{% include '_alerts.html' %}
 
-        <form method="POST" action="{{ url_for('login') }}" novalidate>
-            {{ form.hidden_tag() }}
-            <div class="mb-3">
-                {{ form.username.label(class="form-label fw-semibold small") }}
-                {{ form.username(class="form-control", placeholder="e.g., admin or 2026-0001") }}
-                {% for error in form.username.errors %}
-                    <div class="text-danger small mt-1">{{ error }}</div>
-                {% endfor %}
-            </div>
-            <div class="mb-4">
-                {{ form.password.label(class="form-label fw-semibold small") }}
-                {{ form.password(class="form-control", placeholder="Enter your password") }}
-                {% for error in form.password.errors %}
-                    <div class="text-danger small mt-1">{{ error }}</div>
-                {% endfor %}
-            </div>
-            {{ form.submit(class="btn btn-brand w-100 py-2 fw-semibold") }}
-        </form>
+<form method="POST" action="{{ url_for('login') }}" novalidate>
+    {{ form.hidden_tag() }}
+    <div class="mb-3">{{ ui.field(form.username, mark=False, placeholder="e.g., admin or 2026-0001", autocomplete="username") }}</div>
+    <div class="mb-4">{{ ui.field(form.password, mark=False, placeholder="Enter your password", autocomplete="current-password") }}</div>
+    {{ form.submit(class="btn btn-brand w-100") }}
+</form>
 
-        <div class="mt-4 p-3 rounded bg-light border small text-muted">
-            <div class="fw-bold text-dark mb-1">Demo Accounts</div>
-            <div><strong>Admin:</strong> <code>admin</code> / <code>Admin@2026</code></div>
-            <div><strong>Staff:</strong> <code>staff1</code> / <code>Staff@2026</code></div>
-            <div><strong>Student:</strong> <code>2026-0001</code> / <code>Student@2026-0001</code></div>
-        </div>
-    </div>
+<div class="demo-accounts">
+    <h2>Demo accounts</h2>
+    <dl>
+        <dt>Admin</dt><dd>admin</dd><dd>Admin@2026</dd>
+        <dt>Staff</dt><dd>staff1</dd><dd>Staff@2026</dd>
+        <dt>Student</dt><dd>2026-0001</dd><dd>Student@2026-0001</dd>
+    </dl>
 </div>
 {% endblock %}

@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% import '_macros.html' as ui %}
+{% block title %}{{ title }} | {{ system_name }}{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-lg-10 col-xl-9">
+        <div class="page-head"><div><h1>{{ title }}</h1><p>{% if offering %}{{ offering.name }}. {% endif %}Fields marked{{ ui.star() }} are required.</p></div></div>
+        {% if form.subject_id and not form.subject_id.choices %}
+        <div class="alert alert-info">Add a subject first on the <a href="{{ url_for('academics.list_subjects') }}">Subjects page</a>.</div>
+        {% endif %}
+        {% if not form.teacher_id.choices %}
+        <div class="alert alert-info">Add an active Staff account first on the <a href="{{ url_for('list_users') }}">Users page</a>.</div>
+        {% endif %}
+        <div class="card">
+            <div class="card-body p-4">
+                <form method="POST" novalidate data-blocks="form">
+                    {{ form.hidden_tag() }}
+                    <div class="row g-3">
+                        {% if form.subject_id %}<div class="col-md-6">{{ ui.field(form.subject_id, css="form-select") }}</div>{% endif %}
+                        <div class="col-md-6">{{ ui.field(form.teacher_id, css="form-select", help=None if form.subject_id else "Students are already enrolled, so only the assigned staff can be changed.") }}</div>
+                        {% if form.subject_id %}
+                        <div class="col-md-6">{{ ui.field(form.program_id, css="form-select") }}</div>
+                        <div class="col-md-6" data-major-field>{{ ui.field(form.major_id, css="form-select") }}</div>
+                        <div class="col-md-6">{{ ui.field(form.year_level_id, css="form-select") }}</div>
+                        <div class="col-md-6">{{ ui.field(form.block_id, css="form-select") }}</div>
+                        <div class="col-md-6">{{ ui.field(form.school_year, placeholder="2026-2027") }}</div>
+                        <div class="col-md-6">{{ ui.field(form.semester, css="form-select") }}</div>
+                        {% endif %}
+                    </div>
+                    <div class="mt-4 page-actions">
+                        {{ form.submit(class="btn btn-brand") }}
+                        <a href="{{ url_for('academics.view_class', class_id=offering.id) if offering else url_for('academics.list_classes') }}" class="btn btn-plain">Cancel</a>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

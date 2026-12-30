@@ -1,66 +1,97 @@
 {% extends 'base.html' %}
+{% import '_macros.html' as ui %}
 {% block title %}Student Profile | {{ system_name }}{% endblock %}
 
 {% block content %}
 {% if not student %}
 <div class="alert alert-info">No student record is linked to your account yet.</div>
 {% else %}
-<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
-    <h2 class="h4 fw-bold mb-0">{% if is_student_view %}My Student Record{% else %}Student Profile{% endif %}</h2>
-    {% if not is_student_view %}
-    <div class="d-flex gap-2">
-        <a href="{{ url_for('archived_students') if student.is_archived else url_for('list_students') }}" class="btn btn-outline-secondary btn-sm">&larr; Back</a>
+<div class="print-only">{{ system_name }}</div>
+{% if not is_student_view %}
+<a href="{{ url_for('archived_students') if student.is_archived else url_for('list_students') }}" class="back-link">{{ 'Back to archived students' if student.is_archived else 'Back to students' }}</a>
+{% endif %}
+<div class="page-head">
+    <div>
+        <div class="title-line"><h1>{{ student.full_name }}</h1>{{ ui.status(student.status) }}</div>
+        <p>{{ student.student_no }}, {{ student.block_label }}</p>
+    </div>
+    <div class="page-actions">
+        {% if is_student_view %}<a href="{{ url_for('academics.my_grades') }}" class="btn btn-brand">View My Grades</a>{% endif %}
+        <button type="button" class="btn btn-plain" data-print>Print</button>
+        {% if not is_student_view %}
         {% if not student.is_archived %}
-            <a href="{{ url_for('edit_student', student_id=student.id) }}" class="btn btn-brand btn-sm">Edit</a>
-            <form method="POST" action="{{ url_for('archive_student', student_id=student.id) }}" class="d-inline" onsubmit="return confirm('Archive this student record?');">
+            <form method="POST" action="{{ url_for('archive_student', student_id=student.id) }}" data-confirm="Archive {{ student.full_name }} ({{ student.student_no }})? The record moves to the Archived list, and an admin can restore it." data-confirm-button="Archive">
                 {{ action_form.hidden_tag() }}
-                <button type="submit" class="btn btn-outline-danger btn-sm">Archive</button>
+                <button type="submit" class="btn btn-plain-danger">Archive</button>
             </form>
+            <a href="{{ url_for('edit_student', student_id=student.id) }}" class="btn btn-brand">Edit Record</a>
         {% elif current_user.role == 'Admin' %}
-            <form method="POST" action="{{ url_for('restore_student', student_id=student.id) }}" class="d-inline" onsubmit="return confirm('Restore this student record?');">
+            <form method="POST" action="{{ url_for('restore_student', student_id=student.id) }}" data-confirm="Restore {{ student.full_name }} ({{ student.student_no }}) to the active student list?" data-confirm-button="Restore">
                 {{ action_form.hidden_tag() }}
-                <button type="submit" class="btn btn-success btn-sm">Restore</button>
+                <button type="submit" class="btn btn-brand">Restore</button>
             </form>
         {% endif %}
+        {% endif %}
     </div>
-    {% endif %}
 </div>
 
 {% if student.is_archived %}
-<div class="alert alert-secondary small">
-    <strong>Archived</strong> on {{ student.archived_at.strftime('%b %d, %Y %I:%M %p') if student.archived_at else 'N/A' }}
-    by {{ student.archiver.full_name if student.archiver else 'System' }}. Previous status: <strong>{{ student.previous_status or 'Enrolled' }}</strong>.
+<div class="alert alert-info">
+    Archived on {{ student.archived_at.strftime('%b %d, %Y %I:%M %p') if student.archived_at else 'N/A' }}
+    by {{ student.archiver.full_name if student.archiver else 'System' }}. Previous status: {{ student.previous_status or 'Enrolled' }}.
 </div>
 {% endif %}
 
-<div class="card mb-3">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <span><span class="id-badge me-2">{{ student.student_no }}</span> {{ student.full_name }}</span>
-        <span class="badge {% if student.status == 'Enrolled' %}bg-success{% elif student.status == 'Irregular' %}bg-warning text-dark{% elif student.status == 'Graduated' %}bg-info text-dark{% else %}bg-secondary{% endif %}">
-            {{ student.status }}
-        </span>
-    </div>
-    <div class="card-body">
-        <div class="row g-3">
-            <div class="col-md-4"><small class="text-muted d-block">Program / Course</small><strong>{{ student.program.code }}</strong> &mdash; {{ student.program.name }}</div>
-            <div class="col-md-4"><small class="text-muted d-block">Year Level</small><strong>{{ student.year_level.label }}</strong></div>
-            <div class="col-md-4"><small class="text-muted d-block">Section</small><strong>{{ student.section.name }}</strong></div>
-            <div class="col-md-6"><small class="text-muted d-block">Email</small>{{ student.email }}</div>
-            <div class="col-md-6"><small class="text-muted d-block">Contact Number</small>{{ student.contact_number }}</div>
-            <div class="col-12"><small class="text-muted d-block">Address</small>{{ student.address }}</div>
+<div class="row g-4">
+    <div class="col-xl-8">
+        <div class="card">
+            <div class="card-header"><h2>Academic Details</h2></div>
+            <div class="card-body">
+                <dl class="row g-4 details">
+                    <div class="col-12"><dt>Program</dt><dd>{{ student.program.name }} ({{ student.program.code }})</dd></div>
+                    {% if student.block.major %}<div class="col-12"><dt>Major</dt><dd>{{ student.block.major.name }}</dd></div>{% endif %}
+                    <div class="col-6 col-md-4"><dt>Student ID</dt><dd>{{ student.student_no }}</dd></div>
+                    <div class="col-6 col-md-4"><dt>Year Level</dt><dd>{{ student.year_level.label }}</dd></div>
+                    <div class="col-6 col-md-4"><dt>Block</dt><dd>{{ student.block.name }}</dd></div>
+                </dl>
+            </div>
         </div>
-    </div>
-</div>
 
-{% if not is_student_view %}
-<div class="card">
-    <div class="card-header">Record Audit Info</div>
-    <div class="card-body small row g-2">
-        <div class="col-md-4"><strong>Encoded By:</strong> {{ student.creator.full_name if student.creator else 'System' }}<br><span class="text-muted">{{ student.created_at.strftime('%b %d, %Y %I:%M %p') }}</span></div>
-        <div class="col-md-4"><strong>Last Modified By:</strong> {{ student.updater.full_name if student.updater else 'System' }}<br><span class="text-muted">{{ student.updated_at.strftime('%b %d, %Y %I:%M %p') }}</span></div>
-        <div class="col-md-4"><strong>Linked Account:</strong> {% if student.user_account %}<code>{{ student.user_account.username }}</code> ({{ 'Active' if student.user_account.is_active else 'Inactive' }}){% else %}None{% endif %}</div>
+        {% if not is_student_view %}
+        <h2 class="group-title">{{ 'Grades' if current_user.role == 'Admin' else 'Grades in My Classes' }}</h2>
+        {% if report %}
+        {{ ui.grade_report(report, show_gwa=current_user.role == 'Admin') }}
+        {% else %}
+        <div class="card"><div class="card-body text-muted">{{ 'This student is not enrolled in any class yet.' if current_user.role == 'Admin' else 'This student is not in any of your classes.' }}</div></div>
+        {% endif %}
+        {% endif %}
+    </div>
+
+    <div class="col-xl-4">
+        <div class="card">
+            <div class="card-header"><h2>Contact Information</h2></div>
+            <div class="card-body">
+                <dl class="details details-stack">
+                    <div><dt>Email</dt><dd>{{ student.email }}</dd></div>
+                    <div><dt>Contact Number</dt><dd>{{ student.contact_number }}</dd></div>
+                    <div><dt>Address</dt><dd>{{ student.address }}</dd></div>
+                </dl>
+            </div>
+        </div>
+
+        {% if not is_student_view %}
+        <div class="card mt-4">
+            <div class="card-header"><h2>Record History</h2></div>
+            <div class="card-body">
+                <dl class="details details-stack">
+                    <div><dt>Encoded By</dt><dd>{{ student.creator.full_name if student.creator else 'System' }}</dd><dd class="detail-note">{{ student.created_at.strftime('%b %d, %Y %I:%M %p') }}</dd></div>
+                    <div><dt>Last Modified By</dt><dd>{{ student.updater.full_name if student.updater else 'System' }}</dd><dd class="detail-note">{{ student.updated_at.strftime('%b %d, %Y %I:%M %p') }}</dd></div>
+                    <div><dt>Portal Account</dt><dd>{% if student.user_account %}{{ student.user_account.username }} ({{ 'Active' if student.user_account.is_active else 'Inactive' }}){% else %}None{% endif %}</dd></div>
+                </dl>
+            </div>
+        </div>
+        {% endif %}
     </div>
 </div>
-{% endif %}
 {% endif %}
 {% endblock %}

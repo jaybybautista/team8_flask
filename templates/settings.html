@@ -1,72 +1,50 @@
 {% extends 'base.html' %}
+{% import '_macros.html' as ui %}
 {% block title %}Settings | {{ system_name }}{% endblock %}
 
+{% macro toggle(url, is_active, token) %}
+<form method="POST" action="{{ url }}">
+    {{ token }}
+    <button type="submit" class="btn {% if is_active %}btn-plain-danger{% else %}btn-plain{% endif %}">{{ 'Deactivate' if is_active else 'Activate' }}</button>
+</form>
+{% endmacro %}
+
 {% block content %}
-<h2 class="h4 fw-bold mb-4">System Settings</h2>
+<div class="page-head">
+    <div>
+        <h1>System Settings</h1>
+        <p>Manage the programs, majors, blocks, and year levels used in student records.</p>
+    </div>
+</div>
 
 <div class="row g-4">
-    <!-- Programs -->
-    <div class="col-lg-12">
+    <div class="col-12">
         <div class="card">
-            <div class="card-header">Programs / Courses</div>
+            <div class="card-header"><h2>Programs</h2></div>
             <div class="card-body">
-                <form method="POST" novalidate class="row g-2 mb-3">
+                <form method="POST" novalidate class="row g-3">
                     {{ program_form.hidden_tag() }}
-                    <div class="col-md-3">{{ program_form.code(class="form-control form-control-sm", placeholder="Code (e.g., BSBA)") }}</div>
-                    <div class="col-md-7">{{ program_form.name(class="form-control form-control-sm", placeholder="Full Program Name") }}</div>
-                    <div class="col-md-2">{{ program_form.submit(class="btn btn-brand btn-sm w-100") }}</div>
-                    {% for e in program_form.code.errors + program_form.name.errors %}<div class="col-12 text-danger small">{{ e }}</div>{% endfor %}
+                    <div class="col-md-3">{{ ui.field(program_form.code, id="program-code", placeholder="e.g., BSBA") }}</div>
+                    <div class="col-md">{{ ui.field(program_form.name, id="program-name", placeholder="Full program name") }}</div>
+                    <div class="col-md-auto add-button">{{ program_form.submit(class="btn btn-brand", id="add-program", value="Add Program") }}</div>
                 </form>
-                <div class="table-responsive">
-                    <table class="table table-sm table-hover mb-0">
-                        <thead><tr><th>Code</th><th>Name</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
-                        <tbody>
-                            {% for p in programs %}
-                            <tr>
-                                <td><span class="id-badge">{{ p.code }}</span></td>
-                                <td>{{ p.name }}</td>
-                                <td><span class="badge {% if p.is_active %}bg-success{% else %}bg-secondary{% endif %}">{{ 'Active' if p.is_active else 'Inactive' }}</span></td>
-                                <td class="text-end">
-                                    <a href="{{ url_for('edit_program', program_id=p.id) }}" class="btn btn-sm btn-outline-primary py-0">Edit</a>
-                                    <form method="POST" action="{{ url_for('toggle_program', program_id=p.id) }}" class="d-inline">
-                                        {{ action_form.hidden_tag() }}
-                                        <button type="submit" class="btn btn-sm btn-outline-secondary py-0">{{ 'Deactivate' if p.is_active else 'Activate' }}</button>
-                                    </form>
-                                </td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
             </div>
-        </div>
-    </div>
-
-    <!-- Year Levels -->
-    <div class="col-lg-6">
-        <div class="card h-100">
-            <div class="card-header">Year Levels</div>
-            <div class="card-body">
-                <form method="POST" novalidate class="row g-2 mb-3">
-                    {{ year_form.hidden_tag() }}
-                    <div class="col-3">{{ year_form.level_number(class="form-control form-control-sm", placeholder="5") }}</div>
-                    <div class="col-6">{{ year_form.label(class="form-control form-control-sm", placeholder="5th Year") }}</div>
-                    <div class="col-3">{{ year_form.submit(class="btn btn-brand btn-sm w-100", value="Add") }}</div>
-                    {% for e in year_form.label.errors %}<div class="col-12 text-danger small">{{ e }}</div>{% endfor %}
-                </form>
-                <table class="table table-sm mb-0">
-                    <thead><tr><th>#</th><th>Label</th><th>Status</th><th class="text-end">Action</th></tr></thead>
+            <div class="table-responsive">
+                <table class="table table-hover table-stack mb-0">
+                    <thead><tr><th>Code</th><th>Name</th><th>Majors</th><th>Blocks</th><th>Status</th><th class="text-end">Actions</th></tr></thead>
                     <tbody>
-                        {% for y in years %}
+                        {% for p in programs %}
                         <tr>
-                            <td>{{ y.level_number }}</td>
-                            <td>{{ y.label }}</td>
-                            <td><span class="badge {% if y.is_active %}bg-success{% else %}bg-secondary{% endif %}">{{ 'Active' if y.is_active else 'Inactive' }}</span></td>
-                            <td class="text-end">
-                                <form method="POST" action="{{ url_for('toggle_year', year_id=y.id) }}" class="d-inline">
-                                    {{ action_form.hidden_tag() }}
-                                    <button type="submit" class="btn btn-sm btn-outline-secondary py-0">{{ 'Deactivate' if y.is_active else 'Activate' }}</button>
-                                </form>
+                            <td><span class="id-badge">{{ p.code }}</span></td>
+                            <td>{{ p.name }}</td>
+                            <td>{{ p.majors|length }}</td>
+                            <td>{{ p.blocks|selectattr('is_active')|list|length }}</td>
+                            <td>{{ ui.active(p.is_active) }}</td>
+                            <td>
+                                <div class="row-actions">
+                                    <a href="{{ url_for('edit_program', program_id=p.id) }}" class="btn btn-plain">Majors and Blocks</a>
+                                    {{ toggle(url_for('toggle_program', program_id=p.id), p.is_active, action_form.hidden_tag()) }}
+                                </div>
                             </td>
                         </tr>
                         {% endfor %}
@@ -76,30 +54,27 @@
         </div>
     </div>
 
-    <!-- Sections -->
-    <div class="col-lg-6">
-        <div class="card h-100">
-            <div class="card-header">Sections</div>
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header"><h2>Year Levels</h2></div>
             <div class="card-body">
-                <form method="POST" novalidate class="row g-2 mb-3">
-                    {{ section_form.hidden_tag() }}
-                    <div class="col-9">{{ section_form.name(class="form-control form-control-sm", placeholder="e.g., Section D") }}</div>
-                    <div class="col-3">{{ section_form.submit(class="btn btn-brand btn-sm w-100", value="Add") }}</div>
-                    {% for e in section_form.name.errors %}<div class="col-12 text-danger small">{{ e }}</div>{% endfor %}
+                <form method="POST" novalidate class="row g-3">
+                    {{ year_form.hidden_tag() }}
+                    <div class="col-4">{{ ui.field(year_form.level_number, id="year-number", placeholder="5") }}</div>
+                    <div class="col">{{ ui.field(year_form.label, id="year-label", placeholder="5th Year") }}</div>
+                    <div class="col-auto add-button">{{ year_form.submit(class="btn btn-brand", id="add-year", value="Add") }}</div>
                 </form>
-                <table class="table table-sm mb-0">
-                    <thead><tr><th>Section</th><th>Status</th><th class="text-end">Action</th></tr></thead>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover table-stack mb-0">
+                    <thead><tr><th>Level</th><th>Label</th><th>Status</th><th class="text-end">Action</th></tr></thead>
                     <tbody>
-                        {% for sec in sections %}
+                        {% for y in years %}
                         <tr>
-                            <td>{{ sec.name }}</td>
-                            <td><span class="badge {% if sec.is_active %}bg-success{% else %}bg-secondary{% endif %}">{{ 'Active' if sec.is_active else 'Inactive' }}</span></td>
-                            <td class="text-end">
-                                <form method="POST" action="{{ url_for('toggle_section', section_id=sec.id) }}" class="d-inline">
-                                    {{ action_form.hidden_tag() }}
-                                    <button type="submit" class="btn btn-sm btn-outline-secondary py-0">{{ 'Deactivate' if sec.is_active else 'Activate' }}</button>
-                                </form>
-                            </td>
+                            <td>{{ y.level_number }}</td>
+                            <td class="text-nowrap">{{ y.label }}</td>
+                            <td>{{ ui.active(y.is_active) }}</td>
+                            <td><div class="row-actions">{{ toggle(url_for('toggle_year', year_id=y.id), y.is_active, action_form.hidden_tag()) }}</div></td>
                         </tr>
                         {% endfor %}
                     </tbody>
